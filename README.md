@@ -116,3 +116,47 @@ dotnet ef database update --project src/Oscar.Sla.Infrastructure
 Прикладные сценарии и гарантии идемпотентности описаны в [docs/application.md](docs/application.md).
 
 **oscarcat443:** `qwuipss`, `Serega372`, `seaz96`.
+
+## Запуск API
+
+Нужны .NET SDK 10, Docker и Docker Compose. Из корня репозитория:
+
+```bash
+export POSTGRES_PASSWORD="$(openssl rand -hex 24)"
+export POSTGRES_PORT=5432
+docker compose up -d --wait
+export ConnectionStrings__Postgres="Host=localhost;Port=$POSTGRES_PORT;Database=oscar;Username=oscar;Password=$POSTGRES_PASSWORD"
+export Access__ReporterToken="$(openssl rand -hex 24)"
+export Access__OperatorToken="$(openssl rand -hex 24)"
+export Assignees='qwuipss,seaz96,Serega372'
+dotnet run --project src/Oscar.Sla.Api -- --urls http://127.0.0.1:8080
+```
+
+Сервис применяет EF Core migrations перед первым рабочим запросом. Reporter создаёт
+и читает Job, Operator также выполняет операции. Токены должны различаться и иметь
+не менее 24 символов. `.env` исключён из Git.
+
+OpenAPI строится из endpoint-метаданных ASP.NET Core, а не редактируется вручную:
+
+- runtime: `GET /openapi/v1.json`;
+- артефакт сборки: `docs/api/openapi.json`;
+- обновление артефакта: `dotnet build src/Oscar.Sla.Api`.
+
+Контрактные тесты получают runtime-документ, валидируют ответы по его схемам и
+сравнивают его с артефактом сборки.
+
+## Полная проверка
+
+```bash
+dotnet test Oscar.Sla.slnx
+```
+
+Команда запускает модульные, PostgreSQL-интеграционные и API-контрактные тесты.
+Testcontainers поднимает PostgreSQL 17. Если на машине неполный ASP.NET targeting
+pack и SDK сообщает `NETSDK1226`, временная команда:
+
+```bash
+dotnet test Oscar.Sla.slnx -p:AllowMissingPrunePackageData=true
+```
+
+- [Сценарии и ограничения доставки](docs/application.md)

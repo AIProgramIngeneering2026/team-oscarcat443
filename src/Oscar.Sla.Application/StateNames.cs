@@ -1,6 +1,7 @@
 using Oscar.Sla.Core;
 
 namespace Oscar.Sla.Application;
+
 public static class StateNames
 {
     public static string Format(JobState state) => state switch

@@ -1,3 +1,5 @@
+using System.Text;
+
 namespace Oscar.Sla.Core;
 
 /// <summary>
@@ -88,7 +90,7 @@ public sealed class Job
     public JobSnapshot Snapshot() => new(Id, State, Details, Resolution, CreatedAt, UpdatedAt, ReactionDueAt, ResolutionDueAt, History.ToArray(), Events.ToArray());
     public void Resolve(string resolution)
     {
-        if (string.IsNullOrWhiteSpace(resolution) || resolution.Length > 10000)
+        if (string.IsNullOrWhiteSpace(resolution) || resolution.EnumerateRunes().Count() > 10000)
             throw new JobValidationException("resolution", "Resolution must contain 1 to 10000 characters");
         TransitionTo(JobState.Resolved);
         Resolution = resolution;
