@@ -7,6 +7,5 @@ namespace Oscar.Sla.Core.Storage;
 public interface IAssignmentStore
 {
     void Save(Guid jobId, string assigneeId);
-
     string? Get(Guid jobId);
 }

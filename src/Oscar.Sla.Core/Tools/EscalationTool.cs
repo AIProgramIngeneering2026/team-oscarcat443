@@ -1,10 +1,10 @@
-namespace Oscar.Sla.Core.Tools;
-
 using Oscar.Sla.Core.Storage;
+
+namespace Oscar.Sla.Core.Tools;
 
 /// <summary>
 /// Operation <c>escalate</c>. Records an escalation for an SLA breach reason and
-/// reports the resulting state <see cref="JobState.Escalated"/>. Follows
+/// reports the resulting state <see cref = "JobState.Escalated"/>. Follows
 /// docs/tool-contract.md:
 ///
 /// - refuses with <c>invalid_params</c>/field <c>reason</c> when the reason is not in
@@ -19,17 +19,14 @@ using Oscar.Sla.Core.Storage;
 public sealed class EscalationTool : ITool
 {
     public const string Name = "escalate";
-
     private static readonly IReadOnlySet<string> KnownReasons = new HashSet<string>
     {
         "reaction_sla_breached",
         "resolution_sla_breached",
     };
-
     private readonly IJobRepository _jobs;
     private readonly IEscalationStore _escalations;
     private readonly INotificationAdapter _notifications;
-
     public EscalationTool(IJobRepository jobs, IEscalationStore escalations, INotificationAdapter notifications)
     {
         _jobs = jobs;
@@ -59,6 +56,7 @@ public sealed class EscalationTool : ITool
             return new ToolResult
             {
                 Success = true,
+                IsReplay = true,
                 Data = new Dictionary<string, object?>
                 {
                     [Dispatcher.StateDataKey] = job.State,
@@ -74,7 +72,6 @@ public sealed class EscalationTool : ITool
         }
 
         var record = _escalations.Save(job.Id, reason);
-
         string? deliveryError = null;
         var delivery = _notifications.Send(job.Id, "escalation", record.EscalationId);
         if (!delivery.Success)
