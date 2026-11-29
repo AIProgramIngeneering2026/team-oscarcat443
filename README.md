@@ -74,6 +74,45 @@ Oscar SLA Monitoring помогает IT-поддержке регистриро
 dotnet test Oscar.Sla.slnx
 ```
 
+## Хранилище прототипа
+
+`Oscar.Sla.Infrastructure` реализует интерфейсы ядра через PostgreSQL. Схема находится
+в модели EF Core `IncidentDbContext`; сгенерированные миграции находятся
+в `src/Oscar.Sla.Infrastructure/Migrations`, версии — в `__EFMigrationsHistory`.
+`PostgresJobDatabase.Migrate()` применяет только новые миграции. `IJobSession`
+сохраняет Job, результат и историю одной транзакцией; без `Commit()` изменения
+откатываются. Тесты хранилища входят в общую команду `dotnet test Oscar.Sla.slnx`.
+Транзакции и демонстрационная SLA-политика: [ADR 0003](docs/adr/0003-postgres-transactions.md).
+
+Для интеграционных тестов нужен Docker: Testcontainers сам запускает PostgreSQL 17
+и удаляет тестовые контейнеры. Альтернатива — переменная `OSCAR_TEST_POSTGRES`
+со строкой подключения к отдельной тестовой БД, где разрешено создание схем.
+Каждый тест создаёт и удаляет только свою случайно именованную схему.
+
+Тесты следуют Arrange–Act–Assert: сначала подготовка, затем действие и чтение
+результата, в конце только проверки. Классы тестов выполняются параллельно
+(до четырёх на сборку), методы одного класса последовательно — стандарт xUnit.
+Общей сериализующей PostgreSQL-коллекции нет; классы имеют отдельные fixtures,
+а каждый тест — изолированную схему. Настройки: `tests/xunit.runner.json`.
+
+Создание новой миграции (после изменения модели, не редактированием SQL):
+
+```bash
+dotnet tool restore
+dotnet ef migrations add ChangeName --project src/Oscar.Sla.Infrastructure
+dotnet ef database update --project src/Oscar.Sla.Infrastructure
+```
+
+Строка подключения задаётся через `ConnectionStrings__Postgres`.
+Текущая InitialCreate рассчитана на пустую БД. Старые экспериментальные таблицы
+ручного SQL-прототипа автоматически не удаляются и не конвертируются: для них
+потребуется отдельный согласованный перенос данных либо новая БД.
+
+Локальная БД: задайте `POSTGRES_PASSWORD` и выполните `docker compose up -d --wait`.
+Данные сохраняются в Docker volume. `docker compose down` их не удаляет.
+
 ## Команда
+
+Прикладные сценарии и гарантии идемпотентности описаны в [docs/application.md](docs/application.md).
 
 **oscarcat443:** `qwuipss`, `Serega372`, `seaz96`.

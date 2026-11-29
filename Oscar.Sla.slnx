@@ -1,8 +1,13 @@
 <Solution>
   <Folder Name="/src/">
     <Project Path="src/Oscar.Sla.Core/Oscar.Sla.Core.csproj" />
+    <Project Path="src/Oscar.Sla.Application/Oscar.Sla.Application.csproj" />
+    <Project Path="src/Oscar.Sla.Infrastructure/Oscar.Sla.Infrastructure.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/Oscar.Sla.Core.Tests/Oscar.Sla.Core.Tests.csproj" />
+    <Project Path="tests/Oscar.Sla.Application.Tests/Oscar.Sla.Application.Tests.csproj" />
+    <Project Path="tests/Oscar.Sla.Infrastructure.Tests/Oscar.Sla.Infrastructure.Tests.csproj" />
+    <Project Path="tests/Oscar.Sla.Testing/Oscar.Sla.Testing.csproj" />
   </Folder>
 </Solution>
