@@ -1,39 +1,17 @@
-namespace Oscar.Sla.Core.Tests;
-
 using Oscar.Sla.Core.Tools;
+
+namespace Oscar.Sla.Core.Tests;
 
 public class DispatcherTests
 {
     private static ToolRegistry RegistryWith(params ITool[] tools) => new(tools);
-
-    private static IReadOnlyDictionary<string, object?> Params(params (string Key, object? Value)[] items) =>
-        items.ToDictionary(i => i.Key, i => i.Value);
-
-    private static ToolRequest Request(Guid jobId, string operation, IReadOnlyDictionary<string, object?>? parameters = null) =>
-        new()
-        {
-            JobId = jobId,
-            Operation = operation,
-            Params = parameters ?? new Dictionary<string, object?>(),
-        };
-
-    // Stub tools for exercising the Dispatcher. Their concrete siblings
-    // (RoutingTool, EscalationTool) belong to other team members' items.
-    private sealed class StubTool : ITool
+    private static IReadOnlyDictionary<string, object?> Params(params (string Key, object? Value)[] items) => items.ToDictionary(i => i.Key, i => i.Value);
+    private static ToolRequest Request(Guid jobId, string operation, IReadOnlyDictionary<string, object?>? parameters = null) => new()
     {
-        public StubTool(string name, Func<ToolRequest, ToolResult> handler)
-        {
-            Name = name;
-            _handler = handler;
-        }
-
-        public string Name { get; }
-
-        private readonly Func<ToolRequest, ToolResult> _handler;
-
-        public ToolResult Execute(ToolRequest request) => _handler(request);
-    }
-
+        JobId = jobId,
+        Operation = operation,
+        Params = parameters ?? new Dictionary<string, object?>(),
+    };
     private static ToolResult SuccessWithState(JobState state, string assigneeId) => new()
     {
         Success = true,
@@ -43,27 +21,26 @@ public class DispatcherTests
             ["assignee_id"] = assigneeId,
         },
     };
-
     // Обычный путь Job через Dispatcher — от OPEN до успешного завершения.
     [Fact]
     public void Dispatcher_Drives_Job_From_Open_To_Closed()
     {
         var job = new Job(Guid.NewGuid(), JobState.Open);
-        var dispatcher = new Dispatcher(RegistryWith(
-            new StubTool("assign", r => SuccessWithState(JobState.InProgress, "u-1")),
-            new StubTool("resolve", r => SuccessWithState(JobState.Resolved, "u-1")),
-            new StubTool("resolve_to_closed", r => SuccessWithState(JobState.Closed, "u-1"))));
+        var dispatcher = new Dispatcher(RegistryWith(new StubTool("assign", r => SuccessWithState(JobState.InProgress, "u-1")), new StubTool("resolve", r => SuccessWithState(JobState.Resolved, "u-1")), new StubTool("resolve_to_closed", r => SuccessWithState(JobState.Closed, "u-1"))));
 
-        var r1 = dispatcher.Dispatch(job, "assign", Params(("assignee_id", "u-1")));
-        Assert.True(r1.Success);
-        Assert.Equal(JobState.InProgress, job.State);
+        var assignment = dispatcher.Dispatch(job, "assign", Params(("assignee_id", "u-1")));
+        var assignedState = job.State;
+        var resolution = dispatcher.Dispatch(job, "resolve", Params(("resolution", "fixed")));
+        var resolvedState = job.State;
+        var closure = dispatcher.Dispatch(job, "resolve_to_closed", Params());
 
-        var r2 = dispatcher.Dispatch(job, "resolve", Params(("resolution", "fixed")));
-        Assert.True(r2.Success);
-        Assert.Equal(JobState.Resolved, job.State);
+        Assert.True(assignment.Success);
+        Assert.Equal(JobState.InProgress, assignedState);
 
-        var r3 = dispatcher.Dispatch(job, "resolve_to_closed", Params());
-        Assert.True(r3.Success);
+        Assert.True(resolution.Success);
+        Assert.Equal(JobState.Resolved, resolvedState);
+
+        Assert.True(closure.Success);
         Assert.Equal(JobState.Closed, job.State);
     }
 
@@ -73,11 +50,9 @@ public class DispatcherTests
     public void New_Tool_Is_Dispatched_Without_Changing_Dispatcher()
     {
         var job = new Job(Guid.NewGuid(), JobState.Open);
-        var dispatcher = new Dispatcher(RegistryWith(
-            new StubTool("assign", r => SuccessWithState(JobState.InProgress, "u-1")),
-            new StubTool("escalate", r => SuccessWithState(JobState.Escalated, "esc-1"))));
-
+        var dispatcher = new Dispatcher(RegistryWith(new StubTool("assign", r => SuccessWithState(JobState.InProgress, "u-1")), new StubTool("escalate", r => SuccessWithState(JobState.Escalated, "esc-1"))));
         dispatcher.Dispatch(job, "assign", Params(("assignee_id", "u-1")));
+
         var result = dispatcher.Dispatch(job, "escalate", Params(("reason", "resolution_sla_breached")));
 
         Assert.True(result.Success);
@@ -91,11 +66,13 @@ public class DispatcherTests
         var job = new Job(Guid.NewGuid(), JobState.Open);
         var dispatcher = new Dispatcher(RegistryWith(new StubTool("assign", r => SuccessWithState(JobState.InProgress, "u-1"))));
 
-        var ex = Assert.Throws<UnknownOperationException>(
-            () => dispatcher.Dispatch(job, "no_such_operation", Params()));
+        var error = Record.Exception(() => dispatcher.Dispatch(job, "no_such_operation", Params()));
+
+        var ex = Assert.IsType<UnknownOperationException>(error);
 
         Assert.Equal("no_such_operation", ex.Operation);
         Assert.Equal(UnknownOperationException.ErrorCode, "unknown_operation");
+
         Assert.Equal(JobState.Open, job.State);
     }
 
@@ -104,19 +81,13 @@ public class DispatcherTests
     public void Tool_Failure_Leaves_Job_Unchanged_And_Returns_Error()
     {
         var job = new Job(Guid.NewGuid(), JobState.Open);
-        var dispatcher = new Dispatcher(RegistryWith(
-            new StubTool("assign", r => new ToolResult
-            {
-                Success = false,
-                ErrorCode = "invalid_params",
-                ErrorMessage = "Assignee is inactive",
-                Field = "assignee_id",
-            })));
+        var dispatcher = new Dispatcher(RegistryWith(new StubTool("assign", r => new ToolResult { Success = false, ErrorCode = "invalid_params", ErrorMessage = "Assignee is inactive", Field = "assignee_id", })));
 
         var result = dispatcher.Dispatch(job, "assign", Params(("assignee_id", "u-1")));
 
         Assert.False(result.Success);
         Assert.Equal("invalid_params", result.ErrorCode);
+
         Assert.Equal("assignee_id", result.Field);
         Assert.Equal(JobState.Open, job.State);
     }
@@ -126,13 +97,13 @@ public class DispatcherTests
     public void Tool_Exception_Leaves_Job_Unchanged_And_Returns_ToolFailed()
     {
         var job = new Job(Guid.NewGuid(), JobState.Open);
-        var dispatcher = new Dispatcher(RegistryWith(
-            new StubTool("assign", r => throw new InvalidOperationException("boom"))));
+        var dispatcher = new Dispatcher(RegistryWith(new StubTool("assign", r => throw new InvalidOperationException("boom"))));
 
         var result = dispatcher.Dispatch(job, "assign", Params(("assignee_id", "u-1")));
 
         Assert.False(result.Success);
         Assert.Equal(Dispatcher.ToolFailedErrorCode, result.ErrorCode);
+
         Assert.Equal(JobState.Open, job.State);
     }
 
@@ -141,13 +112,13 @@ public class DispatcherTests
     public void Success_Without_Reported_State_Is_Contract_Error()
     {
         var job = new Job(Guid.NewGuid(), JobState.Open);
-        var dispatcher = new Dispatcher(RegistryWith(
-            new StubTool("assign", r => new ToolResult { Success = true, Data = new Dictionary<string, object?> { ["assignee_id"] = "u-1" } })));
+        var dispatcher = new Dispatcher(RegistryWith(new StubTool("assign", r => new ToolResult { Success = true, Data = new Dictionary<string, object?> { ["assignee_id"] = "u-1" } })));
 
         var result = dispatcher.Dispatch(job, "assign", Params(("assignee_id", "u-1")));
 
         Assert.False(result.Success);
         Assert.Equal(Dispatcher.ToolContractErrorCode, result.ErrorCode);
+
         Assert.Equal(JobState.Open, job.State);
     }
 
@@ -156,17 +127,16 @@ public class DispatcherTests
     public void Tool_Reporting_Invalid_Transition_Is_Rejected_By_Job()
     {
         var job = new Job(Guid.NewGuid(), JobState.Open);
-        var dispatcher = new Dispatcher(RegistryWith(
-            new StubTool("assign", r => SuccessWithState(JobState.InProgress, "u-1")),
-            new StubTool("jump_to_closed", r => SuccessWithState(JobState.Closed, "u-1"))));
-
+        var dispatcher = new Dispatcher(RegistryWith(new StubTool("assign", r => SuccessWithState(JobState.InProgress, "u-1")), new StubTool("jump_to_closed", r => SuccessWithState(JobState.Closed, "u-1"))));
         dispatcher.Dispatch(job, "assign", Params(("assignee_id", "u-1")));
 
-        var ex = Assert.Throws<InvalidTransitionException>(
-            () => dispatcher.Dispatch(job, "jump_to_closed", Params()));
+        var error = Record.Exception(() => dispatcher.Dispatch(job, "jump_to_closed", Params()));
+
+        var ex = Assert.IsType<InvalidTransitionException>(error);
 
         Assert.Equal(JobState.InProgress, ex.From);
         Assert.Equal(JobState.Closed, ex.To);
+
         Assert.Equal(JobState.InProgress, job.State);
     }
 
@@ -177,7 +147,9 @@ public class DispatcherTests
         var tool = new StubTool("assign", r => SuccessWithState(JobState.InProgress, "u-1"));
         var registry = RegistryWith(tool);
 
-        Assert.Same(tool, registry.Get("assign"));
+        var actual = registry.Get("assign");
+
+        Assert.Same(tool, actual);
     }
 
     // Registry: неизвестная операция — явная ошибка unknown_operation.
@@ -186,7 +158,9 @@ public class DispatcherTests
     {
         var registry = RegistryWith(new StubTool("assign", r => SuccessWithState(JobState.InProgress, "u-1")));
 
-        var ex = Assert.Throws<UnknownOperationException>(() => registry.Get("phantom"));
+        var error = Record.Exception(() => registry.Get("phantom"));
+
+        var ex = Assert.IsType<UnknownOperationException>(error);
 
         Assert.Equal("phantom", ex.Operation);
     }

@@ -2,35 +2,24 @@ namespace Oscar.Sla.Core.Tests;
 
 public class JobTests
 {
-    private static Job CreateJob(JobState initialState = JobState.Open) =>
-        new(Guid.NewGuid(), initialState);
-
+    private static Job CreateJob(JobState initialState = JobState.Open) => new(Guid.NewGuid(), initialState);
     // Обычный путь — от создания до успешного завершения.
     [Fact]
     public void Normal_Path_Walks_From_Open_To_Closed()
     {
         var job = CreateJob(JobState.Open);
-
         job.TransitionTo(JobState.InProgress);
         job.TransitionTo(JobState.Resolved);
         job.TransitionTo(JobState.Closed);
 
         Assert.Equal(JobState.Closed, job.State);
-        Assert.Equal(
-            new[]
-            {
-                new JobTransition(JobState.Open, JobState.InProgress),
-                new JobTransition(JobState.InProgress, JobState.Resolved),
-                new JobTransition(JobState.Resolved, JobState.Closed),
-            },
-            job.History);
+        Assert.Equal(new[] { new JobTransition(JobState.Open, JobState.InProgress), new JobTransition(JobState.InProgress, JobState.Resolved), new JobTransition(JobState.Resolved, JobState.Closed), }, job.History);
     }
 
     [Fact]
     public void Normal_Path_Through_Escalation_Reaches_Closed()
     {
         var job = CreateJob(JobState.Open);
-
         job.TransitionTo(JobState.Escalated);
         job.TransitionTo(JobState.InProgress);
         job.TransitionTo(JobState.Resolved);
@@ -46,11 +35,13 @@ public class JobTests
         var job = CreateJob(JobState.Open);
         job.TransitionTo(JobState.InProgress);
 
-        var ex = Assert.Throws<InvalidTransitionException>(
-            () => job.TransitionTo(JobState.InProgress));
+        var error = Record.Exception(() => job.TransitionTo(JobState.InProgress));
+
+        var ex = Assert.IsType<InvalidTransitionException>(error);
 
         Assert.Equal(JobState.InProgress, ex.From);
         Assert.Equal(JobState.InProgress, ex.To);
+
         Assert.Equal(JobState.InProgress, job.State);
     }
 
@@ -61,8 +52,11 @@ public class JobTests
         var job = CreateJob(JobState.Open);
         job.TransitionTo(JobState.Cancelled);
 
-        Assert.Throws<InvalidTransitionException>(() => job.TransitionTo(JobState.Resolved));
-        Assert.Throws<InvalidTransitionException>(() => job.TransitionTo(JobState.Closed));
+        var firstError = Record.Exception(() => job.TransitionTo(JobState.Resolved));
+        var secondError = Record.Exception(() => job.TransitionTo(JobState.Closed));
+
+        Assert.IsType<InvalidTransitionException>(firstError);
+        Assert.IsType<InvalidTransitionException>(secondError);
 
         Assert.Equal(JobState.Cancelled, job.State);
         Assert.Single(job.History);
@@ -76,8 +70,9 @@ public class JobTests
         var job = CreateJob(JobState.Open);
         job.TransitionTo(JobState.Escalated);
 
-        Assert.Throws<InvalidTransitionException>(() => job.TransitionTo(JobState.Closed));
+        var error = Record.Exception(() => job.TransitionTo(JobState.Closed));
 
+        Assert.IsType<InvalidTransitionException>(error);
         Assert.Equal(JobState.Escalated, job.State);
     }
 
@@ -89,8 +84,9 @@ public class JobTests
     {
         var job = CreateJob(JobState.Open);
 
-        Assert.Throws<InvalidTransitionException>(() => job.TransitionTo(target));
+        var error = Record.Exception(() => job.TransitionTo(target));
 
+        Assert.IsType<InvalidTransitionException>(error);
         Assert.Equal(JobState.Open, job.State);
     }
 
@@ -103,8 +99,9 @@ public class JobTests
         job.TransitionTo(JobState.Resolved);
         job.TransitionTo(JobState.Closed);
 
-        Assert.Throws<InvalidTransitionException>(() => job.TransitionTo(JobState.InProgress));
+        var error = Record.Exception(() => job.TransitionTo(JobState.InProgress));
 
+        Assert.IsType<InvalidTransitionException>(error);
         Assert.Equal(JobState.Closed, job.State);
     }
 }
