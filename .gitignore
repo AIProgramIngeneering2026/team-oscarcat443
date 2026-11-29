@@ -6,3 +6,5 @@ obj/
 ## IDE
 .vs/
 .idea/
+
+.env
