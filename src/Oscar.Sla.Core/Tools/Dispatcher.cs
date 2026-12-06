@@ -49,13 +49,13 @@ public sealed class Dispatcher
         {
             result = tool.Execute(request);
         }
-        catch (Exception ex)
+        catch (Exception)
         {
             return new ToolResult
             {
                 Success = false,
                 ErrorCode = ToolFailedErrorCode,
-                ErrorMessage = ex.Message,
+                ErrorMessage = "Tool execution failed",
             };
         }
 
@@ -66,6 +66,15 @@ public sealed class Dispatcher
 
         if (TryReadState(result.Data, out var target))
         {
+            if (result.IsReplay)
+            {
+                return target == job.State ? result : new ToolResult
+                {
+                    Success = false,
+                    ErrorCode = ToolContractErrorCode,
+                    ErrorMessage = "A replay must not change state",
+                };
+            }
             job.TransitionTo(target);
             return result;
         }
@@ -86,13 +95,13 @@ public sealed class Dispatcher
             return false;
         }
 
-        if (value is JobState enumState)
+        if (value is JobState enumState && Enum.IsDefined(enumState))
         {
             state = enumState;
             return true;
         }
 
-        if (value is string name && Enum.TryParse<JobState>(name, ignoreCase: true, out var parsed))
+        if (value is string name && Enum.TryParse<JobState>(name, ignoreCase: true, out var parsed) && Enum.IsDefined(parsed))
         {
             state = parsed;
             return true;

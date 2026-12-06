@@ -56,6 +56,7 @@ public sealed class EscalationTool : ITool
             return new ToolResult
             {
                 Success = true,
+                IsReplay = true,
                 Data = new Dictionary<string, object?>
                 {
                     [Dispatcher.StateDataKey] = job.State,

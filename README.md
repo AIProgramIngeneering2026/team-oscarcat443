@@ -113,4 +113,6 @@ dotnet ef database update --project src/Oscar.Sla.Infrastructure
 
 ## Команда
 
+Прикладные сценарии и гарантии идемпотентности описаны в [docs/application.md](docs/application.md).
+
 **oscarcat443:** `qwuipss`, `Serega372`, `seaz96`.

@@ -7,6 +7,7 @@ namespace Oscar.Sla.Core.Tools;
 public sealed class ToolResult
 {
     public required bool Success { get; init; }
+    public bool IsReplay { get; init; }
     public string? ErrorCode { get; init; }
     public string? ErrorMessage { get; init; }
     public string? Field { get; init; }
