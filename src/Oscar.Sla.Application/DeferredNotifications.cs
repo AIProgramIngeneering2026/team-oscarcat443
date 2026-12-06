@@ -6,6 +6,7 @@ using System.Text;
 using System.Text.Json;
 
 namespace Oscar.Sla.Application;
+
 internal sealed class DeferredNotifications : INotificationAdapter
 {
     public List<PendingNotification> Items { get; } = new();

@@ -6,4 +6,5 @@ using System.Text;
 using System.Text.Json;
 
 namespace Oscar.Sla.Application;
+
 public sealed record Incident(JobSnapshot Job, string? AssigneeId);

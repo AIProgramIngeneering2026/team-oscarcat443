@@ -1,10 +1,10 @@
 # Проверка контракта колодой
 
-Карты К1–К10 сверялись с `docs/api/openapi.yaml`, `docs/job-states.md`, `docs/tool-contract.md` и ADR.
+Карты К1–К10 сверялись с генерируемым `docs/api/openapi.json`, `docs/job-states.md`, `docs/tool-contract.md` и ADR.
 
 | Карта | Ответ контракта |
 |---|---|
-| К1 Двойной клик | Один Job. Второй `POST /jobs` с тем же `Idempotency-Key` и тем же телом — `200` и прежний `id`. `openapi.yaml`, ответ `200` у `POST /jobs`. |
+| К1 Двойной клик | Один Job. Второй `POST /jobs` с тем же `Idempotency-Key` и тем же телом — `200` и прежний `id`. `openapi.json`, ответ `200` у `POST /jobs`. |
 | К2 Ответ потерялся | Клиент повторяет тот же `POST /jobs` с тем же ключом и телом и получает прежний Job. Текущее состояние читается `GET /jobs/{id}`. |
 | К3 Неизвестная операция | `POST /jobs/{id}/operations` с именем вне `assign`, `transition`, `change_priority`, `escalate` — `400 unknown_operation`. Job не создаётся и не меняется. |
 | К4 Кривые параметры | Нет поля, неверный тип или недопустимое значение — `400` или `422 invalid_params`, в `details.field` имя поля. Для решения без текста поле `resolution`. |

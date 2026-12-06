@@ -6,4 +6,5 @@ using System.Text;
 using System.Text.Json;
 
 namespace Oscar.Sla.Application;
+
 internal sealed record PendingNotification(Guid JobId, string Kind, string Payload);

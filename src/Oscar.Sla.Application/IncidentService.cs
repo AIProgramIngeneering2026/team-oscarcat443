@@ -6,6 +6,7 @@ using System.Text;
 using System.Text.Json;
 
 namespace Oscar.Sla.Application;
+
 public sealed class IncidentService(IJobDatabase database, INotificationAdapter notifications)
 {
     public CreateResult Create(string key, JobDetails details)
@@ -64,7 +65,7 @@ public sealed class IncidentService(IJobDatabase database, INotificationAdapter 
                     job.ChangePriority(Text(parameters, "priority") ?? "");
                     break;
                 default:
-                    var dispatcher = new Dispatcher(new ToolRegistry([new RoutingTool(session, session, session), new EscalationTool(session, session, deferred), ]));
+                    var dispatcher = new Dispatcher(new ToolRegistry([new RoutingTool(session, session, session), new EscalationTool(session, session, deferred),]));
                     var result = dispatcher.Dispatch(job, operation, parameters);
                     if (!result.Success)
                         throw new OperationException(result.ErrorCode ?? "tool_failed", result.ErrorMessage ?? "Operation failed", result.Field);
