@@ -2,6 +2,50 @@ namespace Oscar.Sla.Core.Tests;
 
 public class JobTests
 {
+    public static IEnumerable<object[]> TransitionCases()
+    {
+        // Expected targets come from docs/job-states.md.
+        (JobState From, JobState[] Allowed)[] rules =
+        [
+            (JobState.Open, [JobState.InProgress, JobState.Escalated, JobState.Cancelled]),
+            (JobState.InProgress, [JobState.Escalated, JobState.Resolved, JobState.Cancelled]),
+            (JobState.Escalated, [JobState.InProgress, JobState.Resolved, JobState.Cancelled]),
+            (JobState.Resolved, [JobState.Closed, JobState.InProgress]),
+            (JobState.Closed, []),
+            (JobState.Cancelled, []),
+        ];
+
+        foreach (var (from, allowed) in rules)
+        foreach (var target in Enum.GetValues<JobState>())
+            yield return [from, target, allowed.Contains(target)];
+    }
+
+    [Theory]
+    [MemberData(nameof(TransitionCases))]
+    public void test_Job_TransitionTo_ForEachStatePair_MatchesStateDiagram(
+        JobState from, JobState target, bool allowed)
+    {
+        var job = CreateJob(from);
+
+        var error = Record.Exception(() => job.TransitionTo(target));
+
+        if (allowed)
+        {
+            Assert.Null(error);
+            Assert.Equal(target, job.State);
+            Assert.Equal(new JobTransition(from, target), Assert.Single(job.History));
+            Assert.Equal("state_changed", Assert.Single(job.Events).Kind);
+            return;
+        }
+
+        var rejected = Assert.IsType<InvalidTransitionException>(error);
+        Assert.Equal(from, rejected.From);
+        Assert.Equal(target, rejected.To);
+        Assert.Equal(from, job.State);
+        Assert.Empty(job.History);
+        Assert.Empty(job.Events);
+    }
+
     private static Job CreateJob(JobState initialState = JobState.Open) => new(Guid.NewGuid(), initialState);
     // Обычный путь — от создания до успешного завершения.
     [Fact]

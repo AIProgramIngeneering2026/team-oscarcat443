@@ -12,6 +12,39 @@ public class ToolTests
         Params = p.ToDictionary(x => x.K, x => x.V),
     };
     private static Job OpenJob(Guid id) => new(id, JobState.Open);
+
+    [Theory]
+    [InlineData("assign", "assignee_id", false, null)]
+    [InlineData("assign", "assignee_id", true, null)]
+    [InlineData("assign", "assignee_id", true, 42)]
+    [InlineData("assign", "assignee_id", true, " \t")]
+    [InlineData("escalate", "reason", false, null)]
+    [InlineData("escalate", "reason", true, null)]
+    [InlineData("escalate", "reason", true, 42)]
+    [InlineData("escalate", "reason", true, " \t")]
+    public void test_Tool_WithMalformedParameter_RejectsWithoutSideEffects(
+        string operation, string field, bool hasField, object? value)
+    {
+        var fixture = new ToolFixture(("u-1", true));
+        var job = OpenJob(Guid.NewGuid());
+        fixture.Jobs.Save(job);
+        var parameters = new Dictionary<string, object?>();
+        if (hasField)
+            parameters[field] = value;
+
+        var result = fixture.Dispatcher.Dispatch(job, operation, parameters);
+
+        Assert.False(result.Success);
+        Assert.Equal("invalid_params", result.ErrorCode);
+        Assert.Equal(field, result.Field);
+        Assert.Equal(JobState.Open, job.State);
+        Assert.Empty(job.History);
+        Assert.Empty(job.Events);
+        Assert.Null(fixture.Assignments.Get(job.Id));
+        Assert.Equal(0, fixture.Escalations.Count);
+        Assert.Equal(0, fixture.Notifications.Calls);
+    }
+
     // ---- RoutingTool: обычный путь через Dispatcher, assign открытого Job ----
     [Fact]
     public void Assign_Moves_Open_Job_To_InProgress_Through_Dispatcher()
