@@ -1,10 +1,10 @@
-namespace Oscar.Sla.Core.Tools;
-
 using Oscar.Sla.Core.Storage;
+
+namespace Oscar.Sla.Core.Tools;
 
 /// <summary>
 /// Operation <c>assign</c>. Assigns an active assignee to a job and reports the
-/// resulting state <see cref="JobState.InProgress"/>. Follows docs/tool-contract.md:
+/// resulting state <see cref = "JobState.InProgress"/>. Follows docs/tool-contract.md:
 ///
 /// - refuses with <c>invalid_params</c>/field <c>assignee_id</c> when the assignee
 ///   is missing, does not exist or is inactive;
@@ -17,11 +17,9 @@ using Oscar.Sla.Core.Storage;
 public sealed class RoutingTool : ITool
 {
     public const string Name = "assign";
-
     private readonly IJobRepository _jobs;
     private readonly IAssigneeDirectory _assignees;
     private readonly IAssignmentStore _assignments;
-
     public RoutingTool(IJobRepository jobs, IAssigneeDirectory assignees, IAssignmentStore assignments)
     {
         _jobs = jobs;
@@ -62,7 +60,6 @@ public sealed class RoutingTool : ITool
         }
 
         _assignments.Save(job.Id, assigneeId);
-
         return new ToolResult
         {
             Success = true,

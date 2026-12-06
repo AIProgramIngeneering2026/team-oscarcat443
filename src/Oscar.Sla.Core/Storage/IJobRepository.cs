@@ -7,6 +7,5 @@ namespace Oscar.Sla.Core.Storage;
 public interface IJobRepository
 {
     Job? Find(Guid id);
-
     void Save(Job job);
 }
