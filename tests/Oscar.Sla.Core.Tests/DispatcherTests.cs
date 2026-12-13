@@ -23,7 +23,7 @@ public class DispatcherTests
     };
     // Обычный путь Job через Dispatcher — от OPEN до успешного завершения.
     [Fact]
-    public void Dispatcher_Drives_Job_From_Open_To_Closed()
+    public void test_Dispatcher_WithSuccessfulTools_TransitionsJobToClosed()
     {
         var job = new Job(Guid.NewGuid(), JobState.Open);
         var dispatcher = new Dispatcher(RegistryWith(new StubTool("assign", r => SuccessWithState(JobState.InProgress, "u-1")), new StubTool("resolve", r => SuccessWithState(JobState.Resolved, "u-1")), new StubTool("resolve_to_closed", r => SuccessWithState(JobState.Closed, "u-1"))));
@@ -61,7 +61,7 @@ public class DispatcherTests
 
     // Неизвестная операция — явная ошибка unknown_operation, Job не меняется.
     [Fact]
-    public void Unknown_Operation_Throws_And_Does_Not_Change_Job()
+    public void test_Dispatcher_WithUnknownOperation_ThrowsAndPreservesJob()
     {
         var job = new Job(Guid.NewGuid(), JobState.Open);
         var dispatcher = new Dispatcher(RegistryWith(new StubTool("assign", r => SuccessWithState(JobState.InProgress, "u-1"))));
@@ -94,7 +94,7 @@ public class DispatcherTests
 
     // Падение Tool (исключение) переводит операцию в ошибку, состояние Job не меняется.
     [Fact]
-    public void Tool_Exception_Leaves_Job_Unchanged_And_Returns_ToolFailed()
+    public void test_Dispatcher_WhenToolThrows_ReturnsToolFailedAndPreservesJob()
     {
         var job = new Job(Guid.NewGuid(), JobState.Open);
         var dispatcher = new Dispatcher(RegistryWith(new StubTool("assign", r => throw new InvalidOperationException("boom"))));
@@ -142,7 +142,7 @@ public class DispatcherTests
 
     // Registry: выдача Tool по имени операции.
     [Fact]
-    public void Registry_Returns_Tool_By_Name()
+    public void test_Registry_WithRegisteredOperation_ReturnsOriginalTool()
     {
         var tool = new StubTool("assign", r => SuccessWithState(JobState.InProgress, "u-1"));
         var registry = RegistryWith(tool);
@@ -154,7 +154,7 @@ public class DispatcherTests
 
     // Registry: неизвестная операция — явная ошибка unknown_operation.
     [Fact]
-    public void Registry_Unknown_Operation_Throws_UnknownOperation()
+    public void test_Registry_WithUnknownOperation_ThrowsUnknownOperation()
     {
         var registry = RegistryWith(new StubTool("assign", r => SuccessWithState(JobState.InProgress, "u-1")));
 
