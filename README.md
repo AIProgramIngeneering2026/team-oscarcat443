@@ -161,6 +161,26 @@ dotnet test Oscar.Sla.slnx -p:AllowMissingPrunePackageData=true
 
 - [Сценарии и ограничения доставки](docs/application.md)
 
+## Уведомления через внешний HTTP-сервис
+
+Эскалация отправляет уведомление во внешний сервис через `HttpNotificationAdapter`
+(контракт — [docs/notification-contract.md](docs/notification-contract.md)). Доставка
+ограничена таймаутом попытки, общем пределом ожидания и ограниченными повторами
+([docs/notification-retries.md](docs/notification-retries.md)); повтор безопасен,
+так как сервис дедуплицирует по `Idempotency-Key`.
+
+Контрактные тесты обращаются к управляемому fake-сервису
+([docs/notification-fake.md](docs/notification-fake.md)), который поднимается в
+процессе теста на случайном порту, и не требуют учётных данных провайдера. Запуск
+этих тестов одной командой из чистого клона (Docker не нужен):
+
+```bash
+dotnet test tests/Oscar.Sla.Infrastructure.Tests --filter "FullyQualifiedName~NotificationContractIntegrationTests"
+```
+
+Тот же набор входит в полный прогон `dotnet test Oscar.Sla.slnx`, который
+выполняется в CI (задание `Tests and coverage`).
+
 ## Покрытие и CI
 
 Для измерения покрытия ядра используйте PowerShell из корня репозитория:
