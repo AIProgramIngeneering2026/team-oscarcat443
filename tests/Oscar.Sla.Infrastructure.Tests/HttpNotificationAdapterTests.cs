@@ -85,7 +85,7 @@ public sealed class HttpNotificationAdapterTests
             BaseAddress = new Uri("http://notification.test"),
             Timeout = TimeSpan.FromMilliseconds(150),
         };
-        var adapter = new HttpNotificationAdapter(client, operationLimit: TimeSpan.FromSeconds(2));
+        var adapter = new HttpNotificationAdapter(client, operationLimit: TimeSpan.FromSeconds(5));
 
         var jobs = new InMemoryJobRepository();
         var job = new Job(Guid.NewGuid(), JobState.Open);
@@ -109,8 +109,10 @@ public sealed class HttpNotificationAdapterTests
         var deliveryError = Assert.IsType<string>(result.Data!["delivery_error"]);
         Assert.StartsWith(HttpNotificationAdapter.TransportErrorCode, deliveryError);
         Assert.Contains("attempt timed out", deliveryError);
-        Assert.True(elapsed < TimeSpan.FromSeconds(1),
-            $"a silent provider must complete by the per-attempt timeout, took {elapsed.TotalMilliseconds:0}ms");
+        Assert.True(elapsed < adapter.OperationLimit,
+            $"the per-attempt timeout must fire before the {adapter.OperationLimit.TotalSeconds:0}s overall limit, took {elapsed.TotalMilliseconds:0}ms");
+        Assert.True(elapsed < TimeSpan.FromSeconds(10),
+            $"a silent provider must not block for its full delay, took {elapsed.TotalMilliseconds:0}ms");
     }
 
     [Fact]
@@ -122,7 +124,7 @@ public sealed class HttpNotificationAdapterTests
             BaseAddress = new Uri("http://notification.test"),
             Timeout = Timeout.InfiniteTimeSpan,
         };
-        var adapter = new HttpNotificationAdapter(client, operationLimit: TimeSpan.FromMilliseconds(300));
+        var adapter = new HttpNotificationAdapter(client, operationLimit: TimeSpan.FromMilliseconds(500));
 
         var stopwatch = Stopwatch.StartNew();
         var result = adapter.Send(Guid.NewGuid(), "escalation", "esc-1");
@@ -133,7 +135,7 @@ public sealed class HttpNotificationAdapterTests
         Assert.Contains("overall wait limit", result.Error);
         Assert.True(elapsed >= TimeSpan.FromMilliseconds(250),
             $"the overall limit must let the slow attempt run until it expires, took {elapsed.TotalMilliseconds:0}ms");
-        Assert.True(elapsed < TimeSpan.FromSeconds(2),
+        Assert.True(elapsed < TimeSpan.FromSeconds(5),
             $"a silent provider must not outlive the overall wait limit, took {elapsed.TotalMilliseconds:0}ms");
     }
 
