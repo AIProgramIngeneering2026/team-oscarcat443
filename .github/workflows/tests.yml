@@ -9,8 +9,8 @@ permissions:
   contents: read
 
 jobs:
-  tests:
-    name: dotnet tests
+  p5-tests:
+    name: Tests and coverage
     runs-on: ubuntu-latest
     timeout-minutes: 15
     services:
@@ -37,3 +37,13 @@ jobs:
         env:
           OSCAR_TEST_POSTGRES: Host=127.0.0.1;Port=${{ job.services.postgres.ports[5432] }};Database=oscar_test;Username=oscar;Password=oscar_ci_only
         run: dotnet test Oscar.Sla.slnx --configuration Release --no-restore
+      - name: Check Core coverage
+        shell: pwsh
+        run: ./scripts/test-coverage.ps1 -NoRestore
+      - name: Upload coverage report
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: core-coverage
+          path: TestResults/coverage/**/coverage.cobertura.xml
+          if-no-files-found: ignore
