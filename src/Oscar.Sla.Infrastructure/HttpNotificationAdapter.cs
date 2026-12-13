@@ -64,7 +64,7 @@ public sealed class HttpNotificationAdapter : INotificationAdapter
 
     public HttpNotificationAdapter(HttpClient http, TimeSpan? operationLimit = null, int? maxAttempts = null, TimeSpan? retryDelay = null)
     {
-        _http = http;
+        _http = http ?? throw new ArgumentNullException(nameof(http));
         if (http.BaseAddress is null)
             throw new ArgumentException("BaseAddress must be set so the dependency address can be substituted", nameof(http));
         _operationLimit = operationLimit ?? DefaultOperationLimit;
