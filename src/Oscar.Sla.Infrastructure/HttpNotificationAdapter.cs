@@ -54,6 +54,11 @@ public sealed class HttpNotificationAdapter : INotificationAdapter
         _operationLimit = operationLimit ?? DefaultOperationLimit;
     }
 
+    public HttpNotificationAdapter(Uri baseAddress)
+        : this(new HttpClient { BaseAddress = baseAddress, Timeout = DefaultAttemptTimeout })
+    {
+    }
+
     public TimeSpan OperationLimit => _operationLimit;
 
     public NotificationResult Send(Guid jobId, string kind, string payload)

@@ -30,7 +30,11 @@ public static class ApiHost
                 ?? throw new InvalidOperationException("Set ConnectionStrings__Postgres");
             return new PostgresJobDatabase(connectionString);
         });
-        builder.Services.AddSingleton<INotificationAdapter, UnconfiguredNotifications>();
+        var notificationsEndpoint = builder.Configuration["Notifications:Endpoint"];
+        builder.Services.AddSingleton<INotificationAdapter>(_ =>
+            string.IsNullOrWhiteSpace(notificationsEndpoint)
+                ? new UnconfiguredNotifications()
+                : new HttpNotificationAdapter(new Uri(notificationsEndpoint)));
         builder.Services.AddSingleton<DatabaseInitializer>();
         builder.Services.AddScoped<IncidentService>();
 
