@@ -17,19 +17,26 @@ public sealed class ApiIdempotencyTests(PostgreSqlFixture fixture) : ApiTestBase
     [Fact]
     public async Task Idempotency_Replays_Original_Response_After_Restart_And_Rejects_New_Body()
     {
-        var first = await Create();
+        using var first = await Create();
         var original = await _contract.Check(first, "/jobs", "post");
         await Operate(original["id"]!.GetValue<string>(), "assign", new { assignee_id = "u-1" });
         _client.Dispose();
         await _app.DisposeAsync();
         await Start();
-        var replay = await Create(body: """{"priority":"high","category":"network","description":"Cannot connect","title":"Network"}""");
+        using var replay = await Create();
         var repeated = await _contract.Check(replay, "/jobs", "post");
-        var conflict = await Create(body: Body.Replace("Network", "Other"));
+        using var reordered = await Create(body: """{"priority":"high","category":"network","description":"Cannot connect","title":"Network"}""");
+        var reorderedBody = await _contract.Check(reordered, "/jobs", "post");
+        using var conflict = await Create(body: Body.Replace("Network", "Other"));
+        using var context = _database.Store.CreateContext();
 
+        Assert.Equal(HttpStatusCode.Created, first.StatusCode);
         Assert.Equal(HttpStatusCode.OK, replay.StatusCode);
         Assert.True(JsonNode.DeepEquals(original, repeated));
+        Assert.Equal(HttpStatusCode.OK, reordered.StatusCode);
+        Assert.True(JsonNode.DeepEquals(original, reorderedBody));
         await Error(conflict, 409, "idempotency_conflict", "/jobs", "post");
+        Assert.Single(context.Jobs);
     }
 
 

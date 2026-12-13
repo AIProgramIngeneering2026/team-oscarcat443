@@ -1,0 +1,49 @@
+name: Tests
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  p5-tests:
+    name: Tests and coverage
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_DB: oscar_test
+          POSTGRES_USER: oscar
+          POSTGRES_PASSWORD: oscar_ci_only
+        ports:
+          - 5432/tcp
+        options: >-
+          --health-cmd "pg_isready -U oscar -d oscar_test"
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 20
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: '10.0.x'
+      - run: dotnet restore Oscar.Sla.slnx
+      - name: Run unit and PostgreSQL integration tests
+        env:
+          OSCAR_TEST_POSTGRES: Host=127.0.0.1;Port=${{ job.services.postgres.ports[5432] }};Database=oscar_test;Username=oscar;Password=oscar_ci_only
+        run: dotnet test Oscar.Sla.slnx --configuration Release --no-restore
+      - name: Check Core coverage
+        shell: pwsh
+        run: ./scripts/test-coverage.ps1 -NoRestore
+      - name: Upload coverage report
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: core-coverage
+          path: TestResults/coverage/**/coverage.cobertura.xml
+          if-no-files-found: ignore
