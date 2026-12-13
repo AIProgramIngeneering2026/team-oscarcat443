@@ -160,3 +160,22 @@ dotnet test Oscar.Sla.slnx -p:AllowMissingPrunePackageData=true
 ```
 
 - [Сценарии и ограничения доставки](docs/application.md)
+
+## Покрытие и CI
+
+Для измерения покрытия ядра используйте PowerShell из корня репозитория:
+
+```powershell
+./scripts/test-coverage.ps1
+```
+
+Скрипт запускает модульные тесты с Coverlet, сохраняет `coverage.cobertura.xml` в `TestResults/coverage/`
+и возвращает ошибку, если покрытие `Oscar.Sla.Core` ниже 85% строк или 70% ветвей.
+Полный набор и этот порог проверяет GitHub Actions в задании `Tests and coverage`.
+Результат покрытия можно скачать из запуска как `core-coverage`.
+
+В настройках командного репозитория администратор делает `Tests and coverage`
+обязательной проверкой для `main` (`Settings → Branches` или `Settings → Rules → Rulesets`).
+Проверка появится в списке после первого запуска workflow на PR.
+
+- [Стратегия тестирования](docs/testing.md)
