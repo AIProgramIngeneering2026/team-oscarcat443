@@ -212,7 +212,7 @@ public sealed class HttpNotificationAdapterTests
             BaseAddress = new Uri("http://notification.test"),
             Timeout = TimeSpan.FromMilliseconds(150),
         };
-        var adapter = new HttpNotificationAdapter(client, operationLimit: TimeSpan.FromSeconds(2));
+        var adapter = new HttpNotificationAdapter(client, operationLimit: TimeSpan.FromSeconds(5));
 
         var jobs = new InMemoryJobRepository();
         var job = new Job(Guid.NewGuid(), JobState.Open);
@@ -232,7 +232,9 @@ public sealed class HttpNotificationAdapterTests
         var deliveryError = Assert.IsType<string>(result.Data!["delivery_error"]);
         Assert.StartsWith(HttpNotificationAdapter.TransportErrorCode, deliveryError);
         Assert.Contains("attempt timed out", deliveryError);
-        Assert.True(elapsed < TimeSpan.FromSeconds(1), $"operation must fail fast with a hung provider, took {elapsed}");
+        Assert.Equal(HttpNotificationAdapter.DefaultMaxAttempts, service.Calls);
+        Assert.True(elapsed < TimeSpan.FromSeconds(3),
+            $"operation must fail by the bounded per-attempt timeouts with a hung provider, took {elapsed}");
     }
 
     [Fact]
