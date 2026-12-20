@@ -42,9 +42,6 @@ dotnet build "$root/src/Oscar.Sla.Api" >&2
 ConnectionStrings__Postgres="Host=127.0.0.1;Port=$old_port;Database=oscar;Username=oscar;Password=$POSTGRES_PASSWORD" \
     dotnet "$scratch/old/src/Oscar.Sla.Api/bin/Debug/net10.0/Oscar.Sla.Api.dll" --urls "$old_url" >"$scratch/old-api.log" 2>&1 &
 old_api_pid=$!
-ConnectionStrings__Postgres="Host=127.0.0.1;Port=$new_port;Database=oscar;Username=oscar;Password=$POSTGRES_PASSWORD" \
-    dotnet "$root/src/Oscar.Sla.Api/bin/Debug/net10.0/Oscar.Sla.Api.dll" --urls "$new_url" >"$scratch/new-api.log" 2>&1 &
-new_api_pid=$!
 auth="Authorization: Bearer $Access__ReporterToken"
 curl -fsS --retry 20 --retry-connrefused --retry-delay 1 -H "$auth" "$old_url/openapi/v1.json" >/dev/null
 
@@ -58,6 +55,9 @@ echo "old POST /jobs -> HTTP $created, job_id=$job_id"
 
 docker exec "$old_db" pg_dump -U oscar -d oscar --format=custom >"$scratch/demo.dump"
 docker exec -i "$new_db" pg_restore -U oscar -d oscar --exit-on-error --single-transaction <"$scratch/demo.dump"
+ConnectionStrings__Postgres="Host=127.0.0.1;Port=$new_port;Database=oscar;Username=oscar;Password=$POSTGRES_PASSWORD" \
+    dotnet "$root/src/Oscar.Sla.Api/bin/Debug/net10.0/Oscar.Sla.Api.dll" --urls "$new_url" >"$scratch/new-api.log" 2>&1 &
+new_api_pid=$!
 
 probe() {
     curl -sS -w ' HTTP %{http_code}' "$new_url/health/$1"
@@ -70,7 +70,19 @@ expect_probe() {
     [[ $response == "$2" ]]
 }
 
-expect_probe ready '{"status":"ready"} HTTP 200'
+wait_until_ready() {
+    local response
+    for attempt in {1..30}; do
+        if response=$(probe ready 2>/dev/null) && [[ $response == '{"status":"ready"} HTTP 200' ]]; then
+            printf 'ready: %s\n' "$response"
+            return
+        fi
+        sleep 1
+    done
+    expect_probe ready '{"status":"ready"} HTTP 200'
+}
+
+wait_until_ready
 restored=$(curl -fsS -H "$auth" -w '%{http_code}' "$new_url/jobs/$job_id" -o "$scratch/restored.json")
 [[ $restored == 200 ]]
 echo "new GET /jobs/$job_id -> HTTP $restored"
@@ -83,10 +95,6 @@ docker stop "$new_db" >/dev/null
 expect_probe ready '{"status":"not_ready"} HTTP 503'
 expect_probe live '{"status":"alive"} HTTP 200'
 docker start "$new_db" >/dev/null
-for attempt in {1..30}; do
-    if [[ $(probe ready) == '{"status":"ready"} HTTP 200' ]]; then break; fi
-    sleep 1
-done
-expect_probe ready '{"status":"ready"} HTTP 200'
+wait_until_ready
 kill -0 "$new_api_pid"
 echo "API pid after PostgreSQL restart: $new_api_pid"
