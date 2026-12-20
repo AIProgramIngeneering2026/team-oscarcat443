@@ -4,34 +4,32 @@ using Oscar.Sla.Infrastructure;
 
 namespace Oscar.Sla.Api;
 
-public sealed class DatabaseInitializer(PostgresJobDatabase database, IConfiguration configuration) : IDisposable
+public sealed class DatabaseInitializer(PostgresJobDatabase database, IConfiguration configuration,
+    IHostApplicationLifetime lifetime)
 {
-    private readonly SemaphoreSlim _sync = new(1);
-    private volatile bool _initialized;
+    private readonly object _sync = new();
+    private Task? _initialization;
 
-    public async Task InitializeAsync(CancellationToken cancellationToken)
+    public Task InitializeAsync(CancellationToken cancellationToken)
     {
-        if (_initialized)
-            return;
-
-        await _sync.WaitAsync(cancellationToken);
-        try
+        cancellationToken.ThrowIfCancellationRequested();
+        lock (_sync)
         {
-            if (_initialized)
-                return;
+            if (_initialization is null || _initialization.IsCanceled || _initialization.IsFaulted)
+                _initialization = Task.Run(InitializeCoreAsync, lifetime.ApplicationStopping);
 
-            await using var context = database.CreateContext();
-            await context.Database.MigrateAsync(cancellationToken);
-            var assignees = (configuration["Assignees"] ?? "")
-                .Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
-            await database.SeedAssigneesAsync(assignees.Select(id => new Assignee(id, true)), cancellationToken);
-            _initialized = true;
-        }
-        finally
-        {
-            _sync.Release();
+            return _initialization.WaitAsync(cancellationToken);
         }
     }
 
-    public void Dispose() => _sync.Dispose();
+    private async Task InitializeCoreAsync()
+    {
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(lifetime.ApplicationStopping);
+        deadline.CancelAfter(TimeSpan.FromSeconds(30));
+        await using var context = database.CreateContext();
+        await context.Database.MigrateAsync(deadline.Token);
+        var assignees = (configuration["Assignees"] ?? "")
+            .Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+        await database.SeedAssigneesAsync(assignees.Select(id => new Assignee(id, true)), deadline.Token);
+    }
 }
