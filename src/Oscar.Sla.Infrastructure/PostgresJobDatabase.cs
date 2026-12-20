@@ -16,21 +16,26 @@ public sealed class PostgresJobDatabase(string connectionString) : IJobDatabase
         context.Database.Migrate();
     }
 
-    public void SeedAssignees(IEnumerable<Assignee> assignees)
+    public void SeedAssignees(IEnumerable<Assignee> assignees) =>
+        SeedAssigneesAsync(assignees, CancellationToken.None).GetAwaiter().GetResult();
+
+    public async Task SeedAssigneesAsync(IEnumerable<Assignee> assignees, CancellationToken cancellationToken)
     {
-        using var context = CreateContext();
-        using var transaction = context.Database.BeginTransaction();
-        context.Database.ExecuteSqlRaw("SELECT pg_advisory_xact_lock(hashtextextended(current_schema() || ':assignees', 0))");
+        await using var context = CreateContext();
+        await using var transaction = await context.Database.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
+        await context.Database.ExecuteSqlRawAsync(
+            "SELECT pg_advisory_xact_lock(hashtextextended(current_schema() || ':assignees', 0))", cancellationToken)
+            .ConfigureAwait(false);
         foreach (var assignee in assignees)
         {
-            var entity = context.Assignees.Find(assignee.Id);
+            var entity = await context.Assignees.FindAsync([assignee.Id], cancellationToken).ConfigureAwait(false);
             if (entity is null)
                 context.Assignees.Add(new AssigneeEntity { Id = assignee.Id, IsActive = assignee.IsActive });
             else
                 entity.IsActive = assignee.IsActive;
         }
-        context.SaveChanges();
-        transaction.Commit();
+        await context.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
     }
 
     public IJobSession Open() => new PostgresJobSession(CreateContext());

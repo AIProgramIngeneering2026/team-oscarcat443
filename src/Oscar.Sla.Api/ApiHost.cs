@@ -32,13 +32,14 @@ public static class ApiHost
                 configuration["Access:ReporterToken"],
                 configuration["Access:OperatorToken"]);
         });
-        builder.Services.AddSingleton<IJobDatabase>(services =>
+        builder.Services.AddSingleton(services =>
         {
             var connectionString = services.GetRequiredService<IConfiguration>()
                 .GetConnectionString("Postgres")
                 ?? throw new InvalidOperationException("Set ConnectionStrings__Postgres");
             return new PostgresJobDatabase(connectionString);
         });
+        builder.Services.AddSingleton<IJobDatabase>(services => services.GetRequiredService<PostgresJobDatabase>());
         var notificationsEndpoint = builder.Configuration["Notifications:Endpoint"];
         builder.Services.AddSingleton<INotificationAdapter>(_ =>
             string.IsNullOrWhiteSpace(notificationsEndpoint)
@@ -55,8 +56,11 @@ public static class ApiHost
         app.UseRouting();
         app.Use(async (context, next) =>
         {
-            if (!context.Request.Path.StartsWithSegments("/openapi"))
-                context.RequestServices.GetRequiredService<DatabaseInitializer>().Initialize();
+            if (context.GetEndpoint()?.Metadata.GetMetadata<ServiceHealth>() is not null)
+            {
+                await next(context);
+                return;
+            }
 
             var access = context.RequestServices.GetRequiredService<TokenAccess>();
             var role = access.Authenticate(context.Request.Headers.Authorization.ToString());
@@ -71,6 +75,9 @@ public static class ApiHost
             {
                 throw new ApiInputException(403, "forbidden", "This operation requires the operator role");
             }
+
+            if (!context.Request.Path.StartsWithSegments("/openapi"))
+                await context.RequestServices.GetRequiredService<DatabaseInitializer>().InitializeAsync(context.RequestAborted);
 
             await next(context);
         });
@@ -139,6 +146,7 @@ public static class ApiHost
         .Produces<ErrorResponse>(StatusCodes.Status500InternalServerError)
         .WithMetadata(new OperatorOnly());
 
+        ServiceHealth.Map(app);
         app.MapOpenApi();
         return app;
     }
