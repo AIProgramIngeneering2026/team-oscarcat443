@@ -1,5 +1,4 @@
 using Oscar.Sla.Application;
-using Oscar.Sla.Core.Storage;
 using Oscar.Sla.Infrastructure;
 
 namespace Oscar.Sla.Api;
@@ -16,8 +15,8 @@ public sealed class SlaWorker(IServiceScopeFactory scopes, IConfiguration config
             {
                 using var scope = scopes.CreateScope();
                 var services = scope.ServiceProvider;
-                services.GetRequiredService<DatabaseInitializer>().Initialize();
-                var database = (PostgresJobDatabase)services.GetRequiredService<IJobDatabase>();
+                await services.GetRequiredService<DatabaseInitializer>().InitializeAsync(stoppingToken);
+                var database = services.GetRequiredService<PostgresJobDatabase>();
                 var now = DateTimeOffset.UtcNow;
                 var jobs = await database.FindOverdueJobs(now, stoppingToken);
                 var incidents = services.GetRequiredService<IncidentService>();

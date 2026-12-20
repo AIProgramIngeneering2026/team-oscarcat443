@@ -1,31 +1,37 @@
+using Microsoft.EntityFrameworkCore;
 using Oscar.Sla.Core.Storage;
 using Oscar.Sla.Infrastructure;
 
 namespace Oscar.Sla.Api;
 
-public sealed class DatabaseInitializer(
-    IJobDatabase database,
-    IConfiguration configuration)
+public sealed class DatabaseInitializer(PostgresJobDatabase database, IConfiguration configuration) : IDisposable
 {
-    private readonly object _sync = new();
-    private bool _initialized;
+    private readonly SemaphoreSlim _sync = new(1);
+    private volatile bool _initialized;
 
-    public void Initialize()
+    public async Task InitializeAsync(CancellationToken cancellationToken)
     {
         if (_initialized)
             return;
 
-        lock (_sync)
+        await _sync.WaitAsync(cancellationToken);
+        try
         {
             if (_initialized)
                 return;
 
-            var postgres = (PostgresJobDatabase)database;
-            postgres.Migrate();
+            await using var context = database.CreateContext();
+            await context.Database.MigrateAsync(cancellationToken);
             var assignees = (configuration["Assignees"] ?? "")
                 .Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
-            postgres.SeedAssignees(assignees.Select(id => new Assignee(id, true)));
+            await database.SeedAssigneesAsync(assignees.Select(id => new Assignee(id, true)), cancellationToken);
             _initialized = true;
         }
+        finally
+        {
+            _sync.Release();
+        }
     }
+
+    public void Dispose() => _sync.Dispose();
 }
