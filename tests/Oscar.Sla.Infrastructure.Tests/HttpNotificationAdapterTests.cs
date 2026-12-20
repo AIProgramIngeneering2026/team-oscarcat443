@@ -220,12 +220,10 @@ public sealed class HttpNotificationAdapterTests
         var tool = new EscalationTool(jobs, new InMemoryEscalationStore(), adapter);
         var dispatcher = new Dispatcher(new ToolRegistry(new ITool[] { tool }));
 
-        var stopwatch = System.Diagnostics.Stopwatch.StartNew();
         var result = dispatcher.Dispatch(job, "escalate", new Dictionary<string, object?>
         {
             ["reason"] = "reaction_sla_breached",
         });
-        var elapsed = stopwatch.Elapsed;
 
         Assert.True(result.Success);
         Assert.Equal(JobState.Escalated, job.State);
@@ -233,8 +231,7 @@ public sealed class HttpNotificationAdapterTests
         Assert.StartsWith(HttpNotificationAdapter.TransportErrorCode, deliveryError);
         Assert.Contains("attempt timed out", deliveryError);
         Assert.Equal(HttpNotificationAdapter.DefaultMaxAttempts, service.Calls);
-        Assert.True(elapsed < TimeSpan.FromSeconds(3),
-            $"operation must fail by the bounded per-attempt timeouts with a hung provider, took {elapsed}");
+        Assert.Equal(service.Calls, service.CancelledCalls);
     }
 
     [Fact]
@@ -271,6 +268,8 @@ public sealed class HttpNotificationAdapterTests
 
         public int Calls { get; private set; }
 
+        public int CancelledCalls { get; private set; }
+
         public HttpRequestMessage? LastRequest { get; private set; }
 
         public string? LastBody { get; private set; }
@@ -283,7 +282,17 @@ public sealed class HttpNotificationAdapterTests
                 LastBody = await request.Content.ReadAsStringAsync(cancellationToken);
 
             if (Delay is TimeSpan delay)
-                await Task.Delay(delay, cancellationToken);
+            {
+                try
+                {
+                    await Task.Delay(delay, cancellationToken);
+                }
+                catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+                {
+                    CancelledCalls++;
+                    throw;
+                }
+            }
 
             var message = new HttpResponseMessage(StatusCode)
             {
