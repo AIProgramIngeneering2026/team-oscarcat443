@@ -97,7 +97,7 @@ public abstract class ApiTestBase : IAsyncLifetime
     }
 
 
-    public async Task DisposeAsync()
+    public virtual async Task DisposeAsync()
     {
         _client.Dispose();
         await _app.DisposeAsync();

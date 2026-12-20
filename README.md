@@ -108,8 +108,9 @@ dotnet ef database update --project src/Oscar.Sla.Infrastructure
 ручного SQL-прототипа автоматически не удаляются и не конвертируются: для них
 потребуется отдельный согласованный перенос данных либо новая БД.
 
-Локальная БД: задайте `POSTGRES_PASSWORD` и выполните `docker compose up -d --wait`.
-Данные сохраняются в Docker volume. `docker compose down` их не удаляет.
+Для запуска только БД задайте `POSTGRES_PASSWORD` и выполните
+`docker compose up -d --wait postgres`. Данные сохраняются в Docker volume.
+Команды и результаты переноса синтетической Job: [проверка PostgreSQL](docs/postgres-verification.md).
 
 ## Команда
 
@@ -119,22 +120,40 @@ dotnet ef database update --project src/Oscar.Sla.Infrastructure
 
 ## Запуск API
 
-Нужны .NET SDK 10, Docker и Docker Compose. Из корня репозитория:
+Нужны Docker с Compose, Bash и `openssl`. Из чистого клона:
 
 ```bash
-export POSTGRES_PASSWORD="$(openssl rand -hex 24)"
-export POSTGRES_PORT=5432
-docker compose up -d --wait
-export ConnectionStrings__Postgres="Host=localhost;Port=$POSTGRES_PORT;Database=oscar;Username=oscar;Password=$POSTGRES_PASSWORD"
-export Access__ReporterToken="$(openssl rand -hex 24)"
-export Access__OperatorToken="$(openssl rand -hex 24)"
-export Assignees='qwuipss,seaz96,Serega372'
-dotnet run --project src/Oscar.Sla.Api -- --urls http://127.0.0.1:8080
+bash scripts/start-demo.sh
+curl -i http://127.0.0.1:8080/health/ready
+curl -i http://127.0.0.1:8080/health/live
 ```
 
-Сервис применяет EF Core migrations перед первым рабочим запросом. Reporter создаёт
-и читает Job, Operator также выполняет операции. Токены должны различаться и иметь
-не менее 24 символов. `.env` исключён из Git.
+Скрипт копирует настройки из `.env.example`, создаёт пароль PostgreSQL и два
+локальных токена в игнорируемом `.env`, затем собирает API и запускает оба
+контейнера. Повторный запуск сохраняет этот файл и данные. Личные токены не нужны.
+Пример создания Job из Bash с автоматически созданным токеном:
+
+```bash
+source .env
+curl -i "http://127.0.0.1:$API_PORT/jobs" \
+  -H "Authorization: Bearer $REPORTER_TOKEN" -H "Idempotency-Key: demo-$(openssl rand -hex 8)" \
+  -H 'Content-Type: application/json' \
+  -d '{"title":"Demo","description":"Synthetic incident","category":"network","priority":"high"}'
+docker compose down
+```
+
+Для удаления и контейнеров, и демонстрационной БД используйте `docker compose down -v`.
+Reporter создаёт и читает Job, Operator также выполняет операции. Токены должны
+различаться и иметь не менее 24 символов. Health-маршруты доступны без токена.
+Readiness проверяет PostgreSQL и миграции, liveness — только HTTP-процесс.
+Результаты остановки и восстановления БД: [проверка PostgreSQL](docs/postgres-verification.md).
+Результаты запуска из чистого клона: [проверка Compose](docs/compose-verification.md).
+
+Ответы несут серверный `X-Correlation-ID`, в JSON-журнале API рабочие события
+можно связать по `job_id` и `correlation_id`. Фоновая проверка SLA выполняется
+раз в 60 секунд (настройка `Sla__PollSeconds`) и записывает также
+`creation_correlation_id`, если он есть у Job.
+[Воспроизведение отказа и разбор журнала](docs/notification-incident-report.md).
 
 OpenAPI строится из endpoint-метаданных ASP.NET Core, а не редактируется вручную:
 
@@ -151,7 +170,8 @@ OpenAPI строится из endpoint-метаданных ASP.NET Core, а н�
 dotnet test Oscar.Sla.slnx
 ```
 
-Команда запускает модульные, PostgreSQL-интеграционные и API-контрактные тесты.
+Для запуска тестов нужен .NET SDK 10. Команда запускает модульные,
+PostgreSQL-интеграционные и API-контрактные тесты.
 Testcontainers поднимает PostgreSQL 17. Если на машине неполный ASP.NET targeting
 pack и SDK сообщает `NETSDK1226`, временная команда:
 
