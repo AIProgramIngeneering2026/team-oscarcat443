@@ -17,4 +17,5 @@ public sealed class JobEntity
     public DateTimeOffset UpdatedAt { get; set; }
     public DateTimeOffset ReactionDueAt { get; set; }
     public DateTimeOffset ResolutionDueAt { get; set; }
+    public string? CreationCorrelationId { get; set; }
 }

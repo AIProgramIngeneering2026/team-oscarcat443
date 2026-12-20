@@ -52,11 +52,12 @@ public sealed class Job
     public DateTimeOffset UpdatedAt { get; private set; } = DateTimeOffset.UtcNow;
     public DateTimeOffset ReactionDueAt { get; private set; }
     public DateTimeOffset ResolutionDueAt { get; private set; }
+    public string? CreationCorrelationId { get; private set; }
 
     private readonly List<JobEvent> _events = new();
     public IReadOnlyList<JobEvent> Events => _events.AsReadOnly();
 
-    public static Job Create(Guid id, JobDetails details, DateTimeOffset now)
+    public static Job Create(Guid id, JobDetails details, DateTimeOffset now, string? creationCorrelationId = null)
     {
         details.Validate();
         now = new DateTimeOffset(now.UtcTicks - now.UtcTicks % 10, TimeSpan.Zero);
@@ -64,7 +65,8 @@ public sealed class Job
         {
             Details = details,
             CreatedAt = now,
-            UpdatedAt = now
+            UpdatedAt = now,
+            CreationCorrelationId = creationCorrelationId,
         };
         job.CalculateDeadlines();
         job._events.Add(new JobEvent("created", now, null, "OPEN"));
@@ -81,13 +83,14 @@ public sealed class Job
             UpdatedAt = snapshot.UpdatedAt,
             ReactionDueAt = snapshot.ReactionDueAt,
             ResolutionDueAt = snapshot.ResolutionDueAt,
+            CreationCorrelationId = snapshot.CreationCorrelationId,
         };
         job._history.AddRange(snapshot.History);
         job._events.AddRange(snapshot.Events);
         return job;
     }
 
-    public JobSnapshot Snapshot() => new(Id, State, Details, Resolution, CreatedAt, UpdatedAt, ReactionDueAt, ResolutionDueAt, History.ToArray(), Events.ToArray());
+    public JobSnapshot Snapshot() => new(Id, State, Details, Resolution, CreatedAt, UpdatedAt, ReactionDueAt, ResolutionDueAt, History.ToArray(), Events.ToArray(), CreationCorrelationId);
     public void Resolve(string resolution)
     {
         if (string.IsNullOrWhiteSpace(resolution) || resolution.EnumerateRunes().Count() > 10000)

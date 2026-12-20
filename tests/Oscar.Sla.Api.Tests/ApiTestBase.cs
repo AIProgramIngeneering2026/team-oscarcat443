@@ -47,12 +47,15 @@ public abstract class ApiTestBase : IAsyncLifetime
                 ["Access:OperatorToken"] = OperatorToken,
                 ["Assignees"] = "u-1,u-2",
             });
+            Configure(builder);
         });
         await _app.StartAsync();
         _client = _app.GetTestClient();
         _client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", OperatorToken);
         _contract = await ResponseContract.Load(_client);
     }
+
+    protected virtual void Configure(WebApplicationBuilder builder) { }
 
 
     protected async Task<HttpResponseMessage> Create(string? key = "key", string? body = null)
