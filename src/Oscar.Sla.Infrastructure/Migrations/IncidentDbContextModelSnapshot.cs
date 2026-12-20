@@ -92,6 +92,10 @@ namespace Oscar.Sla.Infrastructure.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at");
 
+                    b.Property<string>("CreationCorrelationId")
+                        .HasColumnType("text")
+                        .HasColumnName("creation_correlation_id");
+
                     b.Property<string>("Description")
                         .IsRequired()
                         .HasColumnType("text")

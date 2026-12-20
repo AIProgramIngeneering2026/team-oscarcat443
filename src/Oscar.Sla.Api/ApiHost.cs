@@ -11,6 +11,15 @@ public static class ApiHost
     {
         var builder = WebApplication.CreateBuilder(args);
         builder.WebHost.ConfigureKestrel(options => options.Limits.MaxRequestBodySize = ApiInput.BodyLimit);
+        builder.Logging.AddJsonConsole(options =>
+        {
+            options.TimestampFormat = "yyyy-MM-dd'T'HH:mm:ss.fff'Z'";
+            options.UseUtcTimestamp = true;
+        });
+        builder.Logging.AddFilter("Microsoft.AspNetCore.Hosting", LogLevel.None);
+        builder.Logging.AddFilter("Microsoft.AspNetCore.Routing", LogLevel.None);
+        builder.Logging.AddFilter("Microsoft.AspNetCore.Server.Kestrel", LogLevel.None);
+        builder.Logging.AddFilter("Microsoft.EntityFrameworkCore", LogLevel.None);
         configure?.Invoke(builder);
 
         builder.Services.ConfigureHttpJsonOptions(options =>
@@ -36,9 +45,12 @@ public static class ApiHost
                 ? new UnconfiguredNotifications()
                 : new HttpNotificationAdapter(new Uri(notificationsEndpoint)));
         builder.Services.AddSingleton<DatabaseInitializer>();
+        builder.Services.AddSingleton<JobJournal>();
         builder.Services.AddScoped<IncidentService>();
+        builder.Services.AddHostedService<SlaWorker>();
 
         var app = builder.Build();
+        app.UseMiddleware<RequestJournal>();
         app.Use(ApiErrors.Handle);
         app.UseRouting();
         app.Use(async (context, next) =>
@@ -69,7 +81,8 @@ public static class ApiHost
             if (keys.Count > 1)
                 throw new ApiInputException(400, "invalid_params", "Exactly one Idempotency-Key is required", "Idempotency-Key");
             using var document = await ApiInput.Read(context.Request);
-            var result = service.Create(keys.ToString(), ApiInput.Create(document.RootElement));
+            var result = service.Create(keys.ToString(), ApiInput.Create(document.RootElement), context.TraceIdentifier);
+            RequestJournal.SetJobId(context, result.Incident.Job.Id);
             if (result.Created)
                 context.Response.Headers.Location = $"/jobs/{result.Incident.Job.Id}";
             return Results.Json(JobResponse.From(result.Incident), statusCode: result.Created ? 201 : 200);
@@ -87,8 +100,12 @@ public static class ApiHost
         .Produces<ErrorResponse>(StatusCodes.Status415UnsupportedMediaType)
         .Produces<ErrorResponse>(StatusCodes.Status500InternalServerError);
 
-        app.MapGet("/jobs/{id}", (string id, IncidentService service) =>
-            Results.Json(JobResponse.From(service.Get(ApiInput.Id(id)))))
+        app.MapGet("/jobs/{id}", (string id, HttpContext context, IncidentService service) =>
+        {
+            var jobId = ApiInput.Id(id);
+            RequestJournal.SetJobId(context, jobId);
+            return Results.Json(JobResponse.From(service.Get(jobId, context.TraceIdentifier)));
+        })
         .WithName("GetJob")
         .WithTags("incidents")
         .WithSummary("Get incident state and result")
@@ -101,9 +118,10 @@ public static class ApiHost
         app.MapPost("/jobs/{id}/operations", async (string id, HttpContext context, IncidentService service) =>
         {
             var jobId = ApiInput.Id(id);
+            RequestJournal.SetJobId(context, jobId);
             using var document = await ApiInput.Read(context.Request);
             var (operation, parameters) = ApiInput.Operation(document.RootElement);
-            return Results.Json(JobResponse.From(service.Execute(jobId, operation, parameters)));
+            return Results.Json(JobResponse.From(service.Execute(jobId, operation, parameters, context.TraceIdentifier)));
         })
         .WithName("RunJobOperation")
         .WithTags("incidents")

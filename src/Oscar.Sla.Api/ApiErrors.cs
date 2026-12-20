@@ -40,7 +40,7 @@ public static class ApiErrors
             };
             if (status >= 500)
                 context.RequestServices.GetRequiredService<ILoggerFactory>().CreateLogger("ApiErrors")
-                    .LogError(error, "Request failed");
+                    .LogError("Request failed: {error_code} {correlation_id}", code, context.TraceIdentifier);
             await Write(context, status, code, message, field, error as InvalidTransitionException);
         }
     }

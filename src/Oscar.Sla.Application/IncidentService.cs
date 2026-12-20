@@ -7,9 +7,9 @@ using System.Text.Json;
 
 namespace Oscar.Sla.Application;
 
-public sealed class IncidentService(IJobDatabase database, INotificationAdapter notifications)
+public sealed class IncidentService(IJobDatabase database, INotificationAdapter notifications, JobJournal? journal = null)
 {
-    public CreateResult Create(string key, JobDetails details)
+    public CreateResult Create(string key, JobDetails details, string? correlationId = null)
     {
         if (string.IsNullOrWhiteSpace(key))
             throw new OperationException("missing_idempotency_key", "Idempotency-Key is required");
@@ -20,38 +20,65 @@ public sealed class IncidentService(IJobDatabase database, INotificationAdapter 
         using var session = database.Open();
         var existing = session.FindRequest(key);
         if (existing is not null)
-        {
-            if (existing.Fingerprint != fingerprint)
-                throw new OperationException("idempotency_conflict", "This key was already used with a different body");
-            return new CreateResult(new Incident(existing.Response, existing.AssigneeId), false);
-        }
+            return Run(existing.Response.Id, "create", correlationId, null, () =>
+            {
+                if (existing.Fingerprint != fingerprint)
+                    throw new OperationException("idempotency_conflict", "This key was already used with a different body");
+                return new CreateResult(new Incident(existing.Response, existing.AssigneeId), false);
+            });
 
         var sourceJob = details.SourceEventId is null ? null : session.FindBySourceEvent(details.SourceEventId);
-        var job = sourceJob ?? Job.Create(Guid.NewGuid(), details, DateTimeOffset.UtcNow);
-        if (sourceJob is null)
-            session.Save(job);
-        var incident = new Incident(job.Snapshot(), session.Get(job.Id));
-        session.SaveRequest(new StoredRequest(key, fingerprint, incident.Job, incident.AssigneeId));
-        session.Commit();
-        return new CreateResult(incident, sourceJob is null);
+        var jobId = sourceJob?.Id ?? Guid.NewGuid();
+        return Run(jobId, "create", correlationId, null, () =>
+        {
+            var job = sourceJob ?? Job.Create(jobId, details, DateTimeOffset.UtcNow, correlationId);
+            if (sourceJob is null)
+                session.Save(job);
+            var incident = new Incident(job.Snapshot(), session.Get(job.Id));
+            session.SaveRequest(new StoredRequest(key, fingerprint, incident.Job, incident.AssigneeId));
+            session.Commit();
+            return new CreateResult(incident, sourceJob is null);
+        });
     }
 
-    public Incident Get(Guid id)
+    public Incident Get(Guid id, string? correlationId = null) => Run(id, "get_state", correlationId, null, () =>
     {
         using var session = database.Open();
         var job = session.Find(id) ?? throw new OperationException("job_not_found", "Job was not found");
         return new Incident(job.Snapshot(), session.Get(id));
-    }
+    });
 
-    public Incident Execute(Guid id, string operation, IReadOnlyDictionary<string, object?> parameters)
+    public Incident Execute(Guid id, string operation, IReadOnlyDictionary<string, object?> parameters, string? correlationId = null)
     {
         if (operation is not ("assign" or "escalate" or "transition" or "change_priority"))
             throw new OperationException("unknown_operation", "Operation is not supported", "operation");
+        return Run(id, operation, correlationId, null, () => ExecuteCore(id, operation, parameters, correlationId, null));
+    }
+
+    public void EscalateOverdue(Guid id, string? creationCorrelationId, DateTimeOffset now) =>
+        Run(id, "sla_check", creationCorrelationId, creationCorrelationId,
+            () => ExecuteCore(id, "escalate", new Dictionary<string, object?>(), creationCorrelationId, creationCorrelationId, now));
+
+    private Incident ExecuteCore(Guid id, string operation, IReadOnlyDictionary<string, object?> parameters,
+        string? correlationId, string? creationCorrelationId, DateTimeOffset? checkDueAt = null)
+    {
         var deferred = new DeferredNotifications();
         Incident incident;
         using (var session = database.Open())
         {
             var job = session.Find(id) ?? throw new OperationException("job_not_found", "Job was not found");
+            if (checkDueAt is { } now)
+            {
+                var reason = job.State switch
+                {
+                    JobState.Open when job.ReactionDueAt <= now => "reaction_sla_breached",
+                    JobState.Open or JobState.InProgress when job.ResolutionDueAt <= now => "resolution_sla_breached",
+                    _ => null,
+                };
+                if (reason is null)
+                    return new Incident(job.Snapshot(), session.Get(id));
+                parameters = new Dictionary<string, object?> { ["reason"] = reason };
+            }
             switch (operation)
             {
                 case "transition":
@@ -85,6 +112,7 @@ public sealed class IncidentService(IJobDatabase database, INotificationAdapter 
 
         foreach (var pending in deferred.Items)
         {
+            journal?.Write(id, "deliver_notification", correlationId, creationCorrelationId, "started");
             NotificationResult result;
             try
             {
@@ -95,6 +123,8 @@ public sealed class IncidentService(IJobDatabase database, INotificationAdapter 
                 result = new NotificationResult(false, "Notification delivery failed");
             }
 
+            journal?.Write(id, "deliver_notification", correlationId, creationCorrelationId,
+                result.Success ? "succeeded" : "failed", result.Success ? null : "notification_delivery_failed");
             using var session = database.Open();
             var job = session.Find(id)!;
             job.RecordEvent(result.Success ? "notification_sent" : "notification_failed", pending.Payload, result.Success ? null : "Notification delivery failed");
@@ -105,6 +135,9 @@ public sealed class IncidentService(IJobDatabase database, INotificationAdapter 
 
         return incident;
     }
+
+    private TResult Run<TResult>(Guid id, string operation, string? correlationId, string? creationCorrelationId,
+        Func<TResult> execute) => journal is null ? execute() : journal.Run(id, operation, correlationId, creationCorrelationId, execute);
 
     private static string? Text(IReadOnlyDictionary<string, object?> parameters, string key) => parameters.TryGetValue(key, out var value) ? value as string : null;
 }

@@ -40,7 +40,7 @@ internal sealed class PostgresJobSession : IJobSession
         return Job.Restore(new JobSnapshot(entity.Id, entity.State,
             new JobDetails(entity.Title, entity.Description, entity.Category, entity.Priority, entity.Service, entity.SourceEventId),
             entity.Resolution, entity.CreatedAt, entity.UpdatedAt, entity.ReactionDueAt, entity.ResolutionDueAt,
-            history, events));
+            history, events, entity.CreationCorrelationId));
     }
 
     public void Save(Job job)
@@ -64,6 +64,7 @@ internal sealed class PostgresJobSession : IJobSession
         entity.UpdatedAt = job.UpdatedAt.ToUniversalTime();
         entity.ReactionDueAt = job.ReactionDueAt.ToUniversalTime();
         entity.ResolutionDueAt = job.ResolutionDueAt.ToUniversalTime();
+        entity.CreationCorrelationId = job.CreationCorrelationId;
 
         for (var index = 0; index < job.History.Count; index++)
         {
