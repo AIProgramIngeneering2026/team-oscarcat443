@@ -1,59 +1,59 @@
-# Разбор завершённой эскалации
+# Reviewing a completed escalation
 
-Все маршруты требуют Bearer оператора (401 без токена, 403 для reporter).
-Ошибки оформлены как в [OpenAPI](api/openapi.json). Чтение исходного Job
-не меняется. Сервер не выполняет действие из ответа.
+All routes require an operator bearer token. Missing credentials return 401
+and reporters receive 403. See [OpenAPI](api/openapi.json) for error envelopes.
+The original Job response stays unchanged. Accepting advice records consent only.
 
-| Метод и путь | Результат |
+| Method and path | Result |
 |---|---|
-| POST /jobs/{id}/advice | Без тела. 200 с предложением или уже записанной парой. 404 для неизвестного Job, 409 до CLOSED/CANCELLED. |
-| GET /jobs/{id}/advice | 200 с текущей записью, 404 job_not_found или proposal_not_found. Не вызывает Tool. |
-| POST /jobs/{id}/advice/{proposalId}/decision | 200 при записи и точном повторе. Чужой/неизвестный UUID даёт 404, изменение выбора или комментария даёт 409. |
+| POST /jobs/{id}/advice | No body. Returns 200 with a new or existing proposal, 404 for an unknown Job or 409 before CLOSED/CANCELLED. |
+| GET /jobs/{id}/advice | Returns 200 with the stored record or 404 job_not_found or proposal_not_found. Never calls the Tool. |
+| POST /jobs/{id}/advice/{proposalId}/decision | Returns 200 for the first decision and exact replays, 404 for a missing or mismatched proposal and 409 for a changed choice or comment. |
 
-Пример тела решения, строго два поля. choice допускает accept или reject.
-Комментарий обязателен, от 1 до 1000 символов, одни пробелы недопустимы.
-Сравнение учитывает пробелы и регистр.
+The decision requires exactly two fields. Use accept or reject and a nonblank
+comment of up to 1000 characters. Comparisons preserve whitespace and case.
 
 ```json
 {"choice":"accept","comment":"Check provider log"}
 ```
 
-## Граница Tool
+## Tool boundary
 
-ITool.Execute получает идентификатор Job, operation=advise и только два параметра.
-state принимает CLOSED или CANCELLED. notification равен failed при наличии
-хотя бы одной ошибки, иначе sent при наличии отправки, иначе unknown.
-Это снимок на момент анализа. Поля описания, токены и текст событий недоступны.
+ITool.Execute receives the Job UUID, operation=advise and two parameters.
+State must be CLOSED or CANCELLED. Notification is failed if any delivery failed,
+sent if a delivery succeeded without any failures, or unknown otherwise.
+This snapshot excludes descriptions, tokens and raw event text.
 
 ```json
 {"state":"CANCELLED","notification":"failed"}
 ```
 
-Пример ToolResult.Data при Success=true.
+Example of ToolResult.Data when Success=true
 
 ```json
 {"action":"check_delivery","reason":"Delivery was not confirmed. Check the provider log.","evidence":[{"field":"notification","value":"failed"}],"confidence":0.8}
 ```
 
-Допустимы check_delivery, review_resolution и review_cancellation. Обязательны
-непустая reason (до 1000 единиц UTF-16), числовая confidence от 0 до 1
-и непустой массив точных пар field/value из входа. Лишние поля запрещены.
-При 502 invalid_advice и 504 agent_timeout записи нет. Повторить можно сразу.
-Ожидание ограничено двумя секундами. Синхронный ITool не принимает токен отмены,
-поэтому поздний ответ игнорируется. Mock не имеет доступа к БД и адаптерам.
+Allowed actions are check_delivery, review_resolution and review_cancellation.
+The reason must be nonblank and at most 1000 UTF-16 code units. Confidence must
+be a number in [0, 1]. Evidence must contain at least one exact field/value
+pair from the input. All facts must match. Extra fields are rejected.
+A 502 invalid_advice or 504 agent_timeout leaves no record. Retry immediately.
+The synchronous Tool has no cancellation token. The caller stops waiting after
+two seconds and discards late results. The mock cannot access storage or adapters.
 
-Ответ 200 содержит job_id, proposal_id, status, advice (объект выше), decision.
-При pending решение равно null, даже если уверенность равна 1. При decided
-решение содержит choice, comment и decided_at в UTC. Запросы анализа могут
-вызвать mock параллельно, но первичный ключ job_id оставляет одну запись.
-Условная запись по двум UUID и пустому choice сохраняет первое решение.
+The 200 response contains job_id, proposal_id, status, advice and decision.
+A pending proposal has a null decision even at confidence 1. A decided proposal
+contains choice, comment and decided_at in UTC. Concurrent requests may invoke
+the mock twice. The job_id primary key permits one row. Matching both UUIDs
+and requiring a null choice on update preserves the first decision.
 
-## Миграция
+## Upgrade check
 
-Нужны полная история Git, Python 3.11+, .NET 10, свободный порт 51883 и отдельная
-пустая тестовая БД PostgreSQL с правами создания таблиц. Укажите строку подключения
-в OSCAR_TEST_POSTGRES. Из корня выполните `python scripts/verify-advice.py`.
-Скрипт собирает старый API d5cab58, создаёт на нём инцидент и фиксирует ошибку
-уведомления без внешнего провайдера. Затем запускает новую версию дважды,
-проверяет ответ старого клиента и сохранённое решение. Процессы останавливаются
-автоматически, данные остаются в тестовой БД.
+Use a full Git clone, Python 3.11+, .NET 10, free port 51883 and an empty
+PostgreSQL test database with table creation privileges. Set OSCAR_TEST_POSTGRES
+to its connection string. Run `python scripts/verify-advice.py` from the root.
+The script builds API d5cab58, creates an incident and records a delivery failure
+with no external provider. It starts the new API twice to check the original
+client response and stored decision. Processes stop automatically. Test data
+remains in the database.
