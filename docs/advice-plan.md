@@ -1,32 +1,31 @@
-# План разбора закрытого инцидента (P8)
+# P8 plan for reviewing terminal incidents
 
-База — d5cab58. Дежурному после эскалации полезно узнать, нужно ли сверить доставку
-у провайдера. Разбираем только CLOSED (решён) и CANCELLED (прекращён).
-RESOLVED можно вернуть в работу. Переходов из двух конечных состояний нет,
-поэтому job_id однозначно задаёт попытку. Ошибка доставки — событие
-notification_failed, она не меняет исход инцидента.
+Baseline d5cab58. After an escalation, an operator needs to know whether to
+check delivery with the provider. Only CLOSED and CANCELLED are terminal.
+RESOLVED incidents can reopen. A job_id identifies a single terminal attempt.
+A notification_failed event records a delivery failure independently of the
+incident outcome.
 
-1. В ApiHost защитить все новые маршруты метаданными OperatorOnly.
-   POST /jobs/{id}/advice запускает анализ, GET по тому же пути только читает.
-   POST /jobs/{id}/advice/{proposalId}/decision принимает accept/reject и комментарий.
-   Старый GET Job оставить без изменений.
-2. Проверить существование и конечное состояние до вызова ITool. Передать UUID,
-   имя операции и два разрешённых значения — state и notification (итог доставки).
-   Исключить токены, описание, решение инцидента и содержимое событий.
-   Вызывать mock отдельно от Dispatcher, чтобы исключить переходы, повторную
-   отправку и любые другие эффекты. Отказ доставки требует сверки, иначе
-   предложить проверить закрытие или причину отмены.
-3. До записи проверить точную схему, белый список действий, обоснование,
-   каждый факт и уверенность 0..1. Даже при 1 ждать человека. При таймауте
-   или подмене вернуть ошибку без записи, разрешить новый запрос.
-4. Миграцией EF добавить отдельную таблицу с уникальным job_id, UUID предложения,
-   проверенным ответом и отдельными полями решения с серверным временем.
-   При гонке вставок вернуть сохранённую строку. Первое решение записывать
-   условным UPDATE, при повторе сравнить оба поля, при расхождении вернуть 409.
-5. В CI на PostgreSQL проверить параллельные запросы, потерю ответа, отказы,
-   неизменность Job и числа доставок. Проверить старый GET до миграции и после
-   рестарта. В журнале связать операции по UUID без текстов и секретов.
+1. Protect all new routes with OperatorOnly in ApiHost. POST /jobs/{id}/advice
+   starts analysis. GET on the same path reads the record. POST
+   /jobs/{id}/advice/{proposalId}/decision accepts a choice and a comment.
+   Keep the existing GET Job response unchanged.
+2. Check job existence and state before calling ITool. Pass the UUID, operation
+   name and two allowed parameters, state and notification. Exclude tokens,
+   descriptions, resolution text and event payloads. Keep the mock separate from
+   Dispatcher to prevent transitions and repeated deliveries. Suggest checking
+   the provider after failed delivery or reviewing the resolution or cancellation.
+3. Validate the exact schema, action allowlist, reason, each fact and confidence
+   in [0, 1]. Always wait for an operator. On timeout or invalid output, return
+   an error without saving a proposal and allow another request.
+4. Add an EF migration for a separate table with unique job_id, proposal UUID,
+   validated output and separate decision fields with a server timestamp.
+   Return the stored row on concurrent inserts. Use a conditional UPDATE for
+   the first decision. Compare both fields on replay and return 409 on mismatch.
+5. Test concurrency, lost responses, recovery, original Job data and delivery
+   count on PostgreSQL in CI. Compare the old GET before migration and after
+   restart. Correlate operations by UUID without logging text or credentials.
 
-Откат — вернуть предыдущий образ, оставив добавочную таблицу для сохранности
-решений. При необходимости после резервной копии и остановки новой версии
-откатить EF до JobCreationCorrelation. Удаление таблицы уничтожит историю советов.
+For rollback, redeploy the previous image and retain the additional table.
+If a schema rollback is necessary, back up the data, stop the new version and
+migrate to JobCreationCorrelation. Dropping the table loses the review history.
