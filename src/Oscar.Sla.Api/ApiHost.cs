@@ -1,6 +1,8 @@
 using System.Text.Json;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Oscar.Sla.Application;
 using Oscar.Sla.Core.Storage;
+using Oscar.Sla.Core.Tools;
 using Oscar.Sla.Infrastructure;
 
 namespace Oscar.Sla.Api;
@@ -48,6 +50,9 @@ public static class ApiHost
         builder.Services.AddSingleton<DatabaseInitializer>();
         builder.Services.AddSingleton<JobJournal>();
         builder.Services.AddScoped<IncidentService>();
+        builder.Services.TryAddSingleton<ITool, AdviceTool>();
+        builder.Services.AddScoped<AdviceAgent>();
+        builder.Services.AddScoped<AdviceStore>();
         builder.Services.AddHostedService<SlaWorker>();
 
         var app = builder.Build();
@@ -146,6 +151,7 @@ public static class ApiHost
         .Produces<ErrorResponse>(StatusCodes.Status500InternalServerError)
         .WithMetadata(new OperatorOnly());
 
+        AdviceEndpoints.Map(app);
         ServiceHealth.Map(app);
         app.MapOpenApi();
         return app;
