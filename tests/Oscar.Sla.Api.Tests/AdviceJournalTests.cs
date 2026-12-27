@@ -47,7 +47,9 @@ public sealed class AdviceJournalTests(PostgreSqlFixture fixture, ITestOutputHel
         Assert.Equal(proposal, analysis.Get("proposal_id"));
         Assert.Equal(proposal, decision.Get("proposal_id"));
         Assert.Equal("reject", decision.Get("choice"));
-        Assert.NotEqual(analysis.Get("correlation_id"), decision.Get("correlation_id"));
+        var correlations = new[] { failed, analysis, decision }.Select(e => e.Get("correlation_id")).ToArray();
+        Assert.All(correlations, id => Assert.True(Guid.TryParseExact(id, "N", out _)));
+        Assert.Equal(3, correlations.Distinct().Count());
         foreach (var entry in _journal.Entries)
         {
             var text = entry.Text + string.Join(" ", entry.Fields.Values) + entry.Exception;
