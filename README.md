@@ -3,6 +3,56 @@
 **Команда:** oscarcat443  
 **Тип проекта:** сервис регистрации и обработки IT-инцидентов с контролем SLA.
 
+## P8 operator advice
+
+Use Git, Bash, Docker with Compose, openssl, curl and jq.
+In a clean clone the script generates local tokens and starts the API with
+PostgreSQL. Delivery is disabled by default, so escalation records a delivery
+failure. The built-in mock suggests checking delivery without calling external APIs.
+
+```bash
+git clone https://github.com/AIProgramIngeneering2026/team-oscarcat443.git
+cd team-oscarcat443
+bash scripts/start-demo.sh
+source .env
+api="http://127.0.0.1:$API_PORT"
+auth="Authorization: Bearer $OPERATOR_TOKEN"
+post() {
+  curl -fsS -H "$auth" -H 'Content-Type: application/json' -d "$2" "$api/$1"
+}
+id=$(curl -fsS -H "$auth" -H "Idempotency-Key: $(openssl rand -hex 16)" \
+  -H 'Content-Type: application/json' -d '{"title":"Network","category":"network","description":"Demo","priority":"high"}' \
+  "$api/jobs" | jq -er .id)
+post "jobs/$id/operations" '{"operation":"escalate","params":{"reason":"reaction_sla_breached"}}'
+post "jobs/$id/operations" '{"operation":"transition","params":{"to":"CANCELLED"}}'
+path="jobs/$id/advice"
+proposal=$(curl -fsS -X POST -H "$auth" "$api/$path")
+echo "$proposal" | jq .
+pid=$(echo "$proposal" | jq -er .proposal_id)
+post "$path/$pid/decision" '{"choice":"accept","comment":"Check provider log"}' | jq .
+docker compose restart api
+docker compose up -d --wait
+curl -fsS -H "$auth" "$api/$path" | jq .
+curl -fsS -H "$auth" "$api/jobs/$id" | jq .state
+docker compose logs api | grep "$id"
+docker compose down
+```
+
+Expect pending and decision=null before submitting the decision. After restart,
+check for decided, the original timestamp and the unchanged CANCELLED state.
+Accepting advice never sends a notification. See the [contract and upgrade
+check](docs/advice.md) to run with local PostgreSQL without Docker.
+
+Tests require .NET SDK 10 and either Docker or OSCAR_TEST_POSTGRES pointing to
+a test database with permission to create schemas. The first command runs
+the [CI regression suite](.github/workflows/tests.yml). The second shows
+the log entries for a fabricated fact, successful analysis and operator decision.
+
+```bash
+dotnet test Oscar.Sla.slnx --configuration Release
+dotnet test tests/Oscar.Sla.Api.Tests --filter FullyQualifiedName~AdviceJournalTests --logger 'console;verbosity=detailed'
+```
+
 ## Какую проблему решает сервис
 
 Oscar SLA Monitoring помогает IT-поддержке регистрировать инциденты, назначать ответственных, отслеживать сроки реакции и устранения проблем, а также своевременно эскалировать просроченные обращения. Сервис сохраняет историю обработки, чтобы команда могла восстановить ход работы и понять, где возникла задержка.
