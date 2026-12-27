@@ -3,6 +3,7 @@ using System.Net.Http.Json;
 using System.Text.Json.Nodes;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Oscar.Sla.Application;
 using Oscar.Sla.Core.Tools;
 using Oscar.Sla.Testing;
@@ -12,9 +13,19 @@ namespace Oscar.Sla.Api.Tests;
 public sealed class AdviceRaceTests(PostgreSqlFixture fixture) : ApiTestBase(fixture), IClassFixture<PostgreSqlFixture>
 {
     private readonly Probe _probe = new();
+    private TimeSpan? _raceTimeout;
 
-    protected override void Configure(WebApplicationBuilder builder) =>
+    protected override void Configure(WebApplicationBuilder builder)
+    {
         builder.Services.AddSingleton<ITool>(_probe);
+        builder.Services.AddScoped(services =>
+        {
+            var logger = services.GetRequiredService<ILogger<AdviceAgent>>();
+            return _raceTimeout is { } timeout
+                ? new AdviceAgent(_probe, logger) { ToolTimeout = timeout }
+                : new AdviceAgent(_probe, logger);
+        });
+    }
 
     private async Task<string> Finish()
     {
@@ -47,11 +58,14 @@ public sealed class AdviceRaceTests(PostgreSqlFixture fixture) : ApiTestBase(fix
     public async Task Both_analyses_enter_the_tool_before_either_can_insert()
     {
         var path = await Finish();
+        // Only this test deliberately blocks inside the Tool. Let the barrier expire first.
+        var barrierTimeout = TimeSpan.FromSeconds(10);
+        _raceTimeout = barrierTimeout + TimeSpan.FromSeconds(5);
         using var barrier = new Barrier(2);
         _probe.Change = data =>
         {
             data["reason"] = Guid.NewGuid().ToString();
-            if (!barrier.SignalAndWait(TimeSpan.FromSeconds(5)))
+            if (!barrier.SignalAndWait(barrierTimeout))
                 throw new TimeoutException();
         };
         var clients = await Task.WhenAll(_client.PostAsync(path, null), _client.PostAsync(path, null));
