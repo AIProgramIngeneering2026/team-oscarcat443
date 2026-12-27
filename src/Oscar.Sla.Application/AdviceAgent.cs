@@ -11,6 +11,8 @@ public sealed record Advice(string Action, string Reason, Fact[] Evidence, doubl
 
 public sealed class AdviceAgent(ITool tool, ILogger<AdviceAgent> logger)
 {
+    public TimeSpan ToolTimeout { get; init; } = TimeSpan.FromSeconds(2);
+
     private static readonly JsonSerializerOptions Schema = new()
     {
         PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower,
@@ -37,7 +39,7 @@ public sealed class AdviceAgent(ITool tool, ILogger<AdviceAgent> logger)
         {
             // The project's synchronous Tool contract has no cancellation parameter.
             result = await Task.Run(() => tool.Execute(request), cancellation)
-                .WaitAsync(TimeSpan.FromSeconds(2), cancellation);
+                .WaitAsync(ToolTimeout, cancellation);
         }
         catch (TimeoutException)
         {

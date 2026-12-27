@@ -51,7 +51,7 @@ public static class ApiHost
         builder.Services.AddSingleton<JobJournal>();
         builder.Services.AddScoped<IncidentService>();
         builder.Services.TryAddSingleton<ITool, AdviceTool>();
-        builder.Services.AddScoped<AdviceAgent>();
+        builder.Services.TryAddScoped<AdviceAgent>();
         builder.Services.AddScoped<AdviceStore>();
         builder.Services.AddHostedService<SlaWorker>();
 
