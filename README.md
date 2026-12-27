@@ -3,12 +3,12 @@
 **Команда:** oscarcat443  
 **Тип проекта:** сервис регистрации и обработки IT-инцидентов с контролем SLA.
 
-## P8. Совет дежурному
+## P8 operator advice
 
-Для демонстрации нужны Git, Bash, Docker с Compose, openssl, curl и jq.
-В чистом клоне скрипт создаёт локальные токены и запускает API с PostgreSQL.
-По умолчанию транспорт доставки отключён. Эскалация сохранит ошибку отправки,
-а встроенный mock предложит сверить доставку без внешних API.
+Use Git, Bash, Docker with Compose, openssl, curl and jq.
+In a clean clone the script generates local tokens and starts the API with
+PostgreSQL. Delivery is disabled by default, so escalation records a delivery
+failure. The built-in mock suggests checking delivery without calling external APIs.
 
 ```bash
 git clone https://github.com/AIProgramIngeneering2026/team-oscarcat443.git
@@ -38,15 +38,15 @@ docker compose logs api | grep "$id"
 docker compose down
 ```
 
-До решения ожидаются pending и decision=null. После перезапуска проверьте
-decided, исходное время и неизменный CANCELLED. Принятие ничего не отправляет.
-[Контракт и проверка миграции](docs/advice.md) описывают второй способ запуска
-с локальной PostgreSQL без Docker.
+Expect pending and decision=null before submitting the decision. After restart,
+check for decided, the original timestamp and the unchanged CANCELLED state.
+Accepting advice never sends a notification. See the [contract and upgrade
+check](docs/advice.md) to run with local PostgreSQL without Docker.
 
-Для тестов нужны .NET SDK 10 и Docker либо OSCAR_TEST_POSTGRES с подключением
-к тестовой PostgreSQL и правом создавать схемы. Первая команда повторяет
-регрессию из [CI](.github/workflows/tests.yml), вторая показывает отказ
-из-за выдуманного факта, успешный анализ и решение в журнале.
+Tests require .NET SDK 10 and either Docker or OSCAR_TEST_POSTGRES pointing to
+a test database with permission to create schemas. The first command runs
+the [CI regression suite](.github/workflows/tests.yml). The second shows
+the log entries for a fabricated fact, successful analysis and operator decision.
 
 ```bash
 dotnet test Oscar.Sla.slnx --configuration Release
