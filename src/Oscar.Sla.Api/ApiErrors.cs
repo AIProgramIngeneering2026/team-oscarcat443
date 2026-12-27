@@ -48,7 +48,10 @@ public static class ApiErrors
     private static int Status(string code) => code switch
     {
         "missing_idempotency_key" or "unknown_operation" or "invalid_params" => 400,
-        "job_not_found" => 404,
+        "job_not_found" or "proposal_not_found" => 404,
+        "job_unfinished" or "decision_conflict" => 409,
+        "invalid_advice" => 502,
+        "agent_timeout" => 504,
         "idempotency_conflict" or "invalid_transition" or "assignment_conflict" => 409,
         _ => 500,
     };
