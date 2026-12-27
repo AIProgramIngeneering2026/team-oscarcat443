@@ -7,6 +7,7 @@ namespace Oscar.Sla.Infrastructure;
 public sealed class IncidentDbContext(DbContextOptions<IncidentDbContext> options) : DbContext(options)
 {
     public DbSet<JobEntity> Jobs => Set<JobEntity>();
+    public DbSet<AdviceEntity> Proposals => Set<AdviceEntity>();
     public DbSet<JobTransitionEntity> Transitions => Set<JobTransitionEntity>();
     public DbSet<JobEventEntity> Events => Set<JobEventEntity>();
     public DbSet<AssigneeEntity> Assignees => Set<AssigneeEntity>();
@@ -23,6 +24,17 @@ public sealed class IncidentDbContext(DbContextOptions<IncidentDbContext> option
             entity.Property(job => job.Id).ValueGeneratedNever();
             entity.Property(job => job.State).HasConversion<string>();
             entity.HasIndex(job => job.SourceEventId).IsUnique();
+        });
+        model.Entity<AdviceEntity>(entity =>
+        {
+            entity.ToTable("job_advice", table => table.HasCheckConstraint("valid_decision",
+                "(choice IS NULL AND comment IS NULL AND decided_at IS NULL) OR " +
+                "(choice IS NOT NULL AND choice IN ('accept','reject') AND comment IS NOT NULL " +
+                "AND length(trim(comment)) > 0 AND decided_at IS NOT NULL)"));
+            entity.HasKey(entry => entry.JobId);
+            entity.HasOne<JobEntity>().WithOne().HasForeignKey<AdviceEntity>(entry => entry.JobId);
+            entity.HasIndex(entry => entry.ProposalId).IsUnique();
+            entity.Property(entry => entry.Advice).HasColumnType("jsonb");
         });
         model.Entity<JobTransitionEntity>(entity =>
         {
