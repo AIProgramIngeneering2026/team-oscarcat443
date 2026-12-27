@@ -20,7 +20,8 @@ public sealed class MigrationTests(PostgreSqlFixture fixture) : IClassFixture<Po
         var hasChanges = context.Database.HasPendingModelChanges();
 
         Assert.Empty(appliedBefore);
-        Assert.Equal(2, applied.Length);
+        Assert.Equal(3, applied.Length);
+        Assert.Empty(context.Proposals);
         Assert.Empty(pending);
         Assert.False(hasChanges);
         Assert.Empty(context.Jobs);

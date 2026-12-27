@@ -50,6 +50,16 @@ public static class ApiInput
     public static Guid Id(string value) => Guid.TryParseExact(value, "D", out var id)
         ? id : throw Invalid("id", "Expected a UUID");
 
+    public static DecisionRequest Decision(JsonElement body)
+    {
+        Object(body, ["choice", "comment"]);
+        var choice = Choice(body, "choice", ["accept", "reject"]);
+        var comment = Text(body, "comment", 1000)!;
+        if (comment.Contains('\0'))
+            throw Invalid("comment", "NUL is not permitted");
+        return new DecisionRequest(choice, comment);
+    }
+
     public static JobDetails Create(JsonElement body)
     {
         Object(body, ["title", "description", "category", "priority", "service", "source_event_id"]);

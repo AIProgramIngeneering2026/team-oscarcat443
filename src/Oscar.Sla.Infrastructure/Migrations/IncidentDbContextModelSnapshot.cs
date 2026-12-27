@@ -22,6 +22,44 @@ namespace Oscar.Sla.Infrastructure.Migrations
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
+            modelBuilder.Entity("Oscar.Sla.Infrastructure.Entities.AdviceEntity", b =>
+                {
+                    b.Property<Guid>("JobId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("job_id");
+
+                    b.Property<string>("Advice")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("advice");
+
+                    b.Property<string>("Choice")
+                        .HasColumnType("text")
+                        .HasColumnName("choice");
+
+                    b.Property<string>("Comment")
+                        .HasColumnType("text")
+                        .HasColumnName("comment");
+
+                    b.Property<DateTimeOffset?>("DecidedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("decided_at");
+
+                    b.Property<Guid>("ProposalId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("proposal_id");
+
+                    b.HasKey("JobId");
+
+                    b.HasIndex("ProposalId")
+                        .IsUnique();
+
+                    b.ToTable("job_advice", null, t =>
+                        {
+                            t.HasCheckConstraint("valid_decision", "(choice IS NULL AND comment IS NULL AND decided_at IS NULL) OR (choice IS NOT NULL AND choice IN ('accept','reject') AND comment IS NOT NULL AND length(trim(comment)) > 0 AND decided_at IS NOT NULL)");
+                        });
+                });
+
             modelBuilder.Entity("Oscar.Sla.Infrastructure.Entities.AssigneeEntity", b =>
                 {
                     b.Property<string>("Id")
@@ -234,6 +272,15 @@ namespace Oscar.Sla.Infrastructure.Migrations
                     b.HasIndex("JobId");
 
                     b.ToTable("idempotency_keys", (string)null);
+                });
+
+            modelBuilder.Entity("Oscar.Sla.Infrastructure.Entities.AdviceEntity", b =>
+                {
+                    b.HasOne("Oscar.Sla.Infrastructure.Entities.JobEntity", null)
+                        .WithOne()
+                        .HasForeignKey("Oscar.Sla.Infrastructure.Entities.AdviceEntity", "JobId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("Oscar.Sla.Infrastructure.Entities.AssignmentEntity", b =>
